@@ -23,7 +23,15 @@ agent-key runs as your desktop user and opens its dashboard in a GTK desktop win
 3. In another terminal, restart Codex. Open **/hooks**, review and trust the agent-key hooks. Then start a fresh turn. If Codex pauses to request approval, the key should blink amber. Respond in Codex itself.
 4. Touch the copper pad or run `"$HOME/.local/bin/agentkey" show` to open the dashboard. Choose the existing terminal window next to the session. While a session is waiting on you or ready for another task, press the mechanical switch to focus its linked window.
 
-`install claude opencode` enables those adapters as well. `uninstall codex` removes the matching Codex hooks. Run the helper inside your graphical login so it can reach your compositor. Keep it running in a terminal during testing.
+`install claude opencode` enables those adapters as well. Run the helper inside your graphical login so it can reach your compositor. Keep it running in a terminal during initial testing.
+
+## Start at sign-in
+
+An interactive install asks whether agent-key should start at sign-in. Choosing **yes** creates a per-user XDG startup entry for the installed binary. The helper starts at the next graphical sign-in. A noninteractive install leaves the existing startup choice in place.
+
+GNOME, KDE Plasma, and [Hyprland with UWSM](https://wiki.hypr.land/useful-utilities/uwsm/) can use the XDG entry. Without XDG autostart, the installer also tries to add a startup block to an editable default Hyprland config. For externally managed or custom Hyprland configurations, it prints the command to add to your own config. Use [Hyprland’s startup configuration](https://wiki.hypr.land/configuring/core/autostart/) for your version.
+
+Rerun install and answer **no** or run `agentkey uninstall` to remove the startup entry. To remove only one agent’s hooks and keep the startup setting, use `agentkey uninstall codex` or substitute your agent.
 
 The Codex adapter reads metadata from session, prompt, permission, tool and turn-end hooks. It emits no approval decision. When Codex declines an approval without a tool result, the alert clears at turn end or interruption. Permission hooks do not expose a tool-call ID, so requests with the same turn and tool share an alert. Question alerts depend on Codex exposing the question tool through its lifecycle hooks.
 

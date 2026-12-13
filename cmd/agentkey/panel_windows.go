@@ -45,6 +45,7 @@ type dashboard struct {
 	state attention.State
 	rows  []attention.Session
 	board string
+	quiet bool
 }
 type linkedWindow struct {
 	ref  attention.WindowRef
@@ -53,6 +54,7 @@ type linkedWindow struct {
 
 type panel struct {
 	window   uintptr
+	done     chan struct{}
 	mu       sync.Mutex
 	model    dashboard
 	requests []attention.Session
@@ -62,16 +64,25 @@ const (
 	refreshPanel = 0x8001
 	showPanel    = 0x8002
 	focusSession = 0x8003
+	closePanel   = 0x8005
 )
 
-func (p *panel) update(state attention.State, rows []attention.Session, board string) {
+func (p *panel) update(state attention.State, rows []attention.Session, board string, quiet bool) {
 	p.mu.Lock()
-	p.model = dashboard{state, rows, board}
+	p.model = dashboard{state, rows, board, quiet}
 	p.mu.Unlock()
 	postMessage.Call(p.window, refreshPanel, 0, 0)
 }
 
 func (p *panel) open() { postMessage.Call(p.window, showPanel, 0, 0) }
+
+func (p *panel) close() {
+	postMessage.Call(p.window, closePanel, 0, 0)
+	select {
+	case <-p.done:
+	case <-time.After(time.Second):
+	}
+}
 
 func (p *panel) focus(session attention.Session) {
 	p.mu.Lock()
@@ -289,16 +300,39 @@ func (v *panelView) setup(page int) {
 	v.layout()
 }
 
-func newPanel() (*panel, error) {
-	p := new(panel)
+func newPanel(toggleQuiet, quit func()) (*panel, error) {
+	p := &panel{done: make(chan struct{})}
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
+		defer close(p.done)
 		user32.NewProc("SetProcessDPIAware").Call()
 		v := panelView{links: make(map[[3]string]linkedWindow), scale: 96}
+		var tray trayIcon
+		taskbarCreated, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
 		callback := syscall.NewCallback(func(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
+			if taskbarCreated != 0 && uintptr(msg) == taskbarCreated {
+				tray.present = false
+				tray.refresh(hwnd, v.model, true)
+				return 0
+			}
 			switch msg {
+			case trayMessage:
+				switch l & 0xffff {
+				case 0x202, 0x400, 0x401: // WM_LBUTTONUP, NIN_SELECT, NIN_KEYSELECT
+					p.open()
+				case 0x205, 0x7b: // WM_RBUTTONUP, WM_CONTEXTMENU
+					if !tray.version4 || l&0xffff == 0x7b {
+						v.trayMenu(trayPoint{int32(int16(w)), int32(int16(w >> 16))}, tray.version4, toggleQuiet, quit)
+					}
+				}
+				return 0
+			case closePanel:
+				tray.remove(hwnd)
+				user32.NewProc("DestroyWindow").Call(hwnd)
+				user32.NewProc("PostQuitMessage").Call(0)
+				return 0
 			case 0x10: // WM_CLOSE
 				showWindow.Call(hwnd, 0)
 				return 0
@@ -357,6 +391,7 @@ func newPanel() (*panel, error) {
 				}
 				return 0
 			case 0x113: // WM_TIMER
+				tray.refresh(hwnd, v.model, false)
 				if !v.inSetup && (v.model.state == attention.Disconnected || v.model.state == attention.Waiting || v.model.state == attention.Finished) {
 					rect := v.rect(31, 94, 115, 180)
 					invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rect)), 0)
@@ -366,6 +401,7 @@ func newPanel() (*panel, error) {
 				p.mu.Lock()
 				v.model = p.model
 				p.mu.Unlock()
+				tray.refresh(hwnd, v.model, false)
 				for key, link := range v.links {
 					if time.Since(link.used) > 4*time.Hour || liveWindow(link.ref) == 0 {
 						delete(v.links, key)
@@ -430,6 +466,7 @@ func newPanel() (*panel, error) {
 		v.layout()
 		user32.NewProc("SetTimer").Call(hwnd, 1, 120, 0)
 		p.window = hwnd
+		tray.refresh(hwnd, v.model, true)
 		ready <- nil
 		get := user32.NewProc("GetMessageW")
 		translate := user32.NewProc("TranslateMessage")

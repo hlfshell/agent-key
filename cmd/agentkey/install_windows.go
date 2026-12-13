@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -161,7 +160,8 @@ func startHelper(exe string) error {
 		return err
 	}
 	defer cmd.Process.Release()
-	for i := 0; i < 16; i++ {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
 		if _, err := call(request{Command: "status"}); err == nil {
 			return nil
 		}
@@ -189,9 +189,13 @@ func placeHelper(exe string) error {
 	if len(old) > 0 {
 		if _, err := call(request{Command: "quit"}); err == nil {
 			// Windows releases the executable after the process exits.
-			for i := 0; i < 20; i++ {
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
 				if err = setup.AtomicWrite(exe, data); err == nil {
 					return nil
+				}
+				if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+					return err
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
@@ -199,19 +203,6 @@ func placeHelper(exe string) error {
 		}
 	}
 	return setup.AtomicWrite(exe, data)
-}
-
-func ask(r *bufio.Reader, prompt, def string) (string, error) {
-	fmt.Printf("%s [%s] ", prompt, def)
-	v, err := r.ReadString('\n')
-	if err != nil && (err != io.EOF || len(v) == 0) {
-		return "", err
-	}
-	v = strings.TrimSpace(v)
-	if v == "" {
-		v = def
-	}
-	return v, nil
 }
 
 func configure(install bool) error {
@@ -301,6 +292,10 @@ func configure(install bool) error {
 	if len(distros) == 0 {
 		return errors.New("no environment selected")
 	}
+	autostart, err := askAutostart(reader, "y")
+	if err != nil {
+		return err
+	}
 	if err := placeHelper(exe); err != nil {
 		return err
 	}
@@ -329,11 +324,15 @@ func configure(install bool) error {
 		}
 	}
 	if installed > 0 {
-		if err := startup(exe, true); err != nil {
-			return errors.Join(append(problems, err)...)
-		}
 		if err := startHelper(exe); err != nil {
 			return errors.Join(append(problems, err)...)
+		}
+		if err := startup(exe, autostart); err != nil {
+			problems = append(problems, fmt.Errorf("sign-in startup: %w", err))
+		} else if autostart {
+			fmt.Println("agent-key will start at Windows sign-in.")
+		} else {
+			fmt.Println("agent-key sign-in startup is disabled.")
 		}
 		if _, err := call(request{Command: "show"}); err != nil {
 			return errors.Join(append(problems, err)...)

@@ -5,10 +5,12 @@ agent-key shows which agent sessions are idle, working, waiting for you, or read
 ## Install and connect
 
 1. Extract the ZIP on Windows 11 (x64 or ARM64) and plug in the NeoKey. For an unflashed board, run `.\flash-neokey.ps1` in PowerShell and follow the prompts. If you are upgrading an existing board, copy `restore/key_lights.py` and then `restore/code.py` to the root of **CIRCUITPY**, eject the drive, and unplug/replug. The included CircuitPython runtime and `boot.py` can stay in place if they are already installed.
-2. Double-click **agentkey.exe** under your usual Windows account. Choose Claude Code, OpenCode, or both, then choose native Windows and any WSL distros you use. The helper starts at sign-in.
+2. Double-click **agentkey.exe** under your usual Windows account. Choose Claude Code, OpenCode, or both, then choose native Windows and any WSL distros you use. The installer starts the helper and asks whether to start it at future sign-ins. Rerun install and answer **no** to turn that off.
 3. Restart your agents. Touch the copper pad to open the dashboard. Under **Sessions**, find the thread by title, agent and environment. Select **Choose window** beside it to link the terminal or editor. **Change window** replaces a link. Use **Setup** for instructions on connecting each harness.
 
 ## Use the key
+
+The agent-key icon in the taskbar notification area mirrors the key’s status. Windows may place it under **Show hidden icons**. Click it to open the dashboard, or right-click to jump to a session, toggle **Do not disturb**, or quit. Closing the dashboard keeps the helper running.
 
 | Light | Meaning | Mechanical switch |
 |---|---|---|

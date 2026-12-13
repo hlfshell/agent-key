@@ -77,13 +77,27 @@ type service struct {
 	last   [3]string
 	panel  *panel
 	lights lights.Config
+	quiet  bool
 }
 
 func (s *service) LED() string { s.mu.Lock(); defer s.mu.Unlock(); return string(s.state) }
 func (s *service) RGB() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.lights.Frame(s.lights.States[s.state])
+	style := s.lights.States[s.state]
+	if s.quiet {
+		style.Effect = "off"
+	}
+	return s.lights.Frame(style)
+}
+
+func (s *service) toggleQuiet() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quiet = !s.quiet
+	if s.panel != nil {
+		s.refresh()
+	}
 }
 func (s *service) Device(v string) {
 	s.mu.Lock()
@@ -96,7 +110,7 @@ func (s *service) Device(v string) {
 
 func (s *service) refresh() {
 	s.state, s.rows = s.queue.Dashboard()
-	s.panel.update(s.state, s.rows, s.board)
+	s.panel.update(s.state, s.rows, s.board, s.quiet)
 }
 func (s *service) Input(press bool) {
 	s.mu.Lock()
@@ -166,14 +180,18 @@ func serve() error {
 		return err
 	}
 	defer l.Close()
-	p, err := newPanel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &service{board: "Looking for NeoKey", lights: lights.Defaults()}
+	p, err := newPanel(s.toggleQuiet, cancel)
 	if err != nil {
 		return err
 	}
-	s := &service{panel: p, board: "Looking for NeoKey", lights: lights.Defaults()}
+	defer p.close()
+	s.mu.Lock()
+	s.panel = p
 	s.refresh()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	s.mu.Unlock()
 	go device.Monitor(ctx, s)
 	go func() {
 		tick := time.NewTicker(time.Minute)

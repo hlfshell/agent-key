@@ -36,9 +36,9 @@ install -Dm755 agentkey "$HOME/.local/bin/agentkey"
 "$HOME/.local/bin/agentkey" serve
 ```
 
-Leave `serve` running. Restart your agents. In Codex, open `/hooks`, review and trust the agent-key hooks, then start a new turn.
+Choose **yes** during install to start agent-key at future sign-ins. Keep `serve` running for this login and restart your agents. In Codex, open `/hooks`, review and trust the agent-key hooks, then start a new turn.
 
-**Windows and WSL** — Double-click `agentkey.exe`. Choose your agents, native Windows and any WSL distributions you use. The installer starts the helper and sets it to run at sign-in. Restart your agents. Windows handles the USB connection for WSL.
+**Windows and WSL** — Double-click `agentkey.exe`. Choose your agents, native Windows and any WSL distributions you use. The installer starts the helper immediately and asks whether it should also run at sign-in. Restart your agents. Windows handles the USB connection for WSL.
 
 ### 3. Try an alert and link a window
 
@@ -56,7 +56,7 @@ Touch the copper pad to open the dashboard. Start a real session, find its title
 
 On **Linux**, the optional system tray icon mirrors the key's light. Open its menu to jump to a linked session, open the dashboard, change light settings, or turn on **Do not disturb**. Closing the dashboard keeps the helper running. The tray requires Ayatana AppIndicator and a compatible desktop panel.
 
-On **Windows**, touch the pad or run `.\agentkey.exe show` to reopen the dashboard. If Windows blocks a focus change, agent-key flashes the linked window's taskbar button.
+On **Windows**, look for the agent-key icon in the taskbar notification area or under **Show hidden icons**. It mirrors the key’s status. Click it to open the dashboard, or right-click for sessions, **Do not disturb**, and **Quit agent-key**. If Windows blocks a focus change, agent-key flashes the linked window’s taskbar button.
 
 ## What the key does
 

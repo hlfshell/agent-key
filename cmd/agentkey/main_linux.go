@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 	"agentkey/internal/attention"
 	"agentkey/internal/setup"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -48,7 +50,8 @@ func runLinux(args []string) error {
 		if len(agents) == 0 {
 			agents = []string{"codex", "claude", "opencode"}
 		}
-		return configureLinux(agents, args[0] == "install")
+		install := args[0] == "install"
+		return configureLinux(agents, install, len(args) == 1)
 	case "event":
 		if len(args) != 3 {
 			return errors.New("usage: agentkey event HARNESS ENVIRONMENT")
@@ -82,7 +85,7 @@ func runLinux(args []string) error {
 	}
 }
 
-func configureLinux(agents []string, install bool) error {
+func configureLinux(agents []string, install, allAgents bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -124,7 +127,27 @@ func configureLinux(agents []string, install bool) error {
 			fmt.Println("Restart Codex, run /hooks and review and trust the agent-key hooks.")
 		}
 	}
-	return errors.Join(problems...)
+	if err := errors.Join(problems...); err != nil {
+		return err
+	}
+	if !install {
+		if allAgents {
+			return configureLinuxAutostart(config, exe, false, false)
+		}
+		return nil
+	}
+	if _, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), unix.TCGETS); err != nil {
+		return nil // Leave sign-in settings alone when install is scripted.
+	}
+	defaultAnswer := "n"
+	if data, err := os.ReadFile(autostartEntry(config)); err == nil && strings.Contains(string(data), "\n"+autostartOwner) {
+		defaultAnswer = "y"
+	}
+	enabled, err := askAutostart(bufio.NewReader(os.Stdin), defaultAnswer)
+	if err != nil {
+		return err
+	}
+	return configureLinuxAutostart(config, exe, enabled, detectLinuxDesktop() == hyprland)
 }
 
 func linuxDirectory() (string, error) {
