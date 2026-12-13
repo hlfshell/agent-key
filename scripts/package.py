@@ -1,4 +1,4 @@
-"""Build the Windows ARM64 gift and the matching offline firmware restore ZIP."""
+"""Build Windows and Linux agent-key releases and the firmware restore ZIP."""
 import hashlib
 import os
 from pathlib import Path
@@ -42,55 +42,85 @@ def archive(path, files):
             info = zipfile.ZipInfo(name)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o100755 if source.suffix == ".sh" or name == "agentkey" else 0o100644) << 16
             out.writestr(info, source.read_bytes())
     with zipfile.ZipFile(path) as check:
         if check.testzip() is not None:
             raise ValueError(f"ZIP integrity check failed for {path}")
 
 
+def build(exe, platform, arch):
+    env = dict(os.environ, CGO_ENABLED="0", GOOS=platform, GOARCH=arch)
+    subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
+                    "-o", str(exe), "./cmd/agentkey"], cwd=ROOT, env=env, check=True)
+    with exe.open("rb") as f:
+        header = f.read(64)
+        if platform == "windows":
+            f.seek(struct.unpack_from("<I", header, 0x3c)[0])
+            signature = b"PE\0\0" + struct.pack("<H", {"amd64": 0x8664, "arm64": 0xaa64}[arch])
+            valid = f.read(6) == signature
+        else:
+            machine = {"amd64": 62, "arm64": 183}[arch]
+            valid = header[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", header, 18)[0] == machine
+    if not valid:
+        raise ValueError(f"expected a {platform} {arch} executable")
+
+
+def licenses(platform):
+    files = {"licenses/Go.txt": ROOT / "licenses/Go.txt"}
+    modules = ["go.bug.st/serial", "github.com/creack/goselect", "golang.org/x/sys"]
+    if platform == "windows":
+        modules.append("github.com/Microsoft/go-winio")
+    else:
+        for notice in (ROOT / "cmd/agentkey/dashboard/fonts").glob("*-OFL.txt"):
+            files[f"licenses/fonts/{notice.name}"] = notice
+    for module in modules:
+        directory = subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
+                                            cwd=ROOT, text=True).strip()
+        notices = [p for p in Path(directory).iterdir() if p.name.upper().startswith("LICENSE") and p.is_file()]
+        if not directory or not notices:
+            raise ValueError(f"Missing license for {module}")
+        for notice in notices:
+            files[f"licenses/{module}/{notice.name}"] = notice
+    return files
+
+
 def main():
     fetch_runtime()
     DIST.mkdir(exist_ok=True)
-    exe = DIST / "agentkey.exe"
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="windows", GOARCH="arm64")
-    subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
-                    "-o", str(exe), "./cmd/agentkey"], cwd=ROOT, env=env, check=True)
-    data = exe.read_bytes()
-    pe = struct.unpack_from("<I", data, 0x3c)[0]
-    if data[pe:pe + 6] != b"PE\0\0\x64\xaa":
-        raise ValueError("expected an ARM64 PE executable")
-
     license_file = ROOT / "LICENSE"
-    flash = ROOT / "scripts/flash-neokey.ps1"
-    restore = {UF2.name: UF2, "boot.py": ROOT / "firmware/boot.py",
-               "code.py": ROOT / "firmware/code.py", "RESTORE.md": ROOT / "docs/RESTORE.md",
-               "flash-neokey.ps1": flash, "LICENSE": license_file,
-               "CircuitPython-LICENSE.txt": ROOT / "firmware/runtime/LICENSE.txt"}
-    restore_zip = DIST / "agent-key-restore.zip"
-    archive(restore_zip, restore)
+    firmware = {name: ROOT / "firmware" / name for name in ("boot.py", "key_lights.py", "code.py")}
+    firmware.update({UF2.name: UF2, "RESTORE.md": ROOT / "docs/RESTORE.md",
+                     "CircuitPython-LICENSE.txt": ROOT / "firmware/runtime/LICENSE.txt"})
+    linux = {name: ROOT / "scripts" / name for name in ("flash-neokey.sh", "test_neokey.py")}
+    windows = {"flash-neokey.ps1": ROOT / "scripts/flash-neokey.ps1"}
+    restore = DIST / "agent-key-restore.zip"
+    archive(restore, {**firmware, **linux, **windows, "LICENSE": license_file})
+    artifacts = [restore]
+    with tempfile.TemporaryDirectory() as staging:
+        for platform, executable, guide, tools in (
+            ("linux", "agentkey", "LINUX.md", linux),
+            ("windows", "agentkey.exe", "QUICKSTART.md", windows),
+        ):
+            files = {f"restore/{name}": source for name, source in firmware.items()}
+            files.update({"LICENSE": license_file, guide: ROOT / "docs" / guide, **tools})
+            for arch in ("amd64", "arm64"):
+                # Keep the original standalone Windows ARM64 executable available.
+                binary = (DIST if (platform, arch) == ("windows", "arm64") else Path(staging)) / executable
+                build(binary, platform, arch)
+                if arch == "amd64":
+                    files.update(licenses(platform))
+                target = DIST / f"agent-key-{platform}-{arch}.zip"
+                archive(target, {**files, executable: binary})
+                artifacts.append(target)
+                if binary.parent == DIST:
+                    artifacts.append(binary)
 
-    gift = {"agentkey.exe": exe, "QUICKSTART.md": ROOT / "docs/QUICKSTART.md",
-            "flash-neokey.ps1": flash, "LICENSE": license_file}
-    gift.update({f"restore/{name}": source for name, source in restore.items()
-                 if name not in gift})
-    gift["licenses/Go.txt"] = ROOT / "licenses/Go.txt"
-    for module in ("github.com/Microsoft/go-winio", "go.bug.st/serial",
-                   "github.com/creack/goselect", "golang.org/x/sys"):
-        directory = subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
-                                            cwd=ROOT, env=env, text=True).strip()
-        licenses = sorted(p for p in Path(directory).iterdir()
-                          if p.name.upper().startswith("LICENSE") and p.is_file())
-        if not licenses:
-            raise ValueError(f"Missing license for {module}")
-        for dependency_license in licenses:
-            gift[f"licenses/{module}/{dependency_license.name}"] = dependency_license
-    gift_zip = DIST / "agent-key-windows-arm64.zip"
-    archive(gift_zip, gift)
     wsl_zip = DIST / "agent-key-wsl-test.zip"
     archive(wsl_zip, {"wsl_demo.py": ROOT / "tests/agents/wsl_demo.py",
                       "model.py": ROOT / "tests/agents/model.py", "LICENSE": license_file})
-    checksums = "".join(f"{digest(p)}  {p.name}\n" for p in (exe, gift_zip, restore_zip, wsl_zip))
+    artifacts.append(wsl_zip)
+    checksums = "".join(f"{digest(p)}  {p.name}\n" for p in artifacts)
     (DIST / "SHA256SUMS").write_bytes(checksums.encode("ascii"))
     print(checksums, end="")
 

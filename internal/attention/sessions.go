@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 )
 
 type State string
@@ -34,6 +35,7 @@ func (s State) Label() string {
 type Session struct {
 	Event
 	State State
+	Since time.Time
 }
 
 func (s Session) Key() [3]string { return [3]string{s.Agent, s.Env, s.Session} }
@@ -43,7 +45,7 @@ func (s Session) Name() string {
 		return title
 	}
 	if project := s.Project(); project != "" {
-		return project + " · " + shortID(s.Session)
+		return project
 	}
 	return shortID(s.Session)
 }
@@ -60,6 +62,8 @@ func (s Session) AgentName() string {
 	switch s.Agent {
 	case "claude":
 		return "Claude Code"
+	case "codex":
+		return "Codex"
 	case "opencode":
 		return "OpenCode"
 	default:
@@ -93,6 +97,7 @@ func (q *Queue) track(id session, event Event) {
 	if event.Console != nil {
 		current.Console = event.Console
 	}
+	before := current.State
 	switch event.Kind {
 	case "resume", "prepare", "ask", "fallback":
 		current.State = Working
@@ -100,6 +105,9 @@ func (q *Queue) track(id session, event Event) {
 		if current.State == Working {
 			current.State = Finished
 		}
+	}
+	if !present || current.State != before {
+		current.Since = event.At
 	}
 	q.sessions[id] = current
 }
@@ -110,7 +118,7 @@ func (q *Queue) Dashboard() (State, []Session) {
 	waiting := make(map[session]Event)
 	for _, a := range q.alerts {
 		id := identity(a).session
-		if _, present := waiting[id]; !present {
+		if existing, present := waiting[id]; !present || existing.IsQuestion() && !a.IsQuestion() {
 			waiting[id] = a
 		}
 	}
@@ -132,27 +140,65 @@ func (q *Queue) Dashboard() (State, []Session) {
 	return state, rows
 }
 
-// NextSession keeps a stable cycling order even when the status of another
-// session changes. Alerts stay eligible until the agent resolves them.
-func NextSession(state State, rows []Session, previous [3]string) (Session, bool) {
-	match := func(s Session) bool {
-		return state != Waiting && state != Finished || s.State == state
+// NextSession wraps within the configured press order. If the previous
+// session left that order, start again with the highest priority session.
+func NextSession(rows []Session, mode string, previous [3]string) (Session, bool) {
+	order := pressOrder(rows, mode)
+	if len(order) == 0 {
+		return Session{}, false
 	}
-	first := -1
-	seen := false
-	for i, s := range rows {
-		if match(s) {
-			if first == -1 {
-				first = i
-			}
-			if seen {
-				return s, true
+	for i, row := range order {
+		if row.Key() == previous {
+			return order[(i+1)%len(order)], true
+		}
+	}
+	return order[0], true
+}
+
+func (a Event) IsQuestion() bool {
+	switch a.Tool {
+	case "Question", "AskUserQuestion", "request_user_input", "RequestUserInput":
+		return true
+	}
+	return false
+}
+
+func (s Session) AlertLabel() string {
+	if s.State == Waiting {
+		if s.IsQuestion() {
+			return "Question waiting"
+		}
+		return "Permission requested"
+	}
+	return s.State.Label()
+}
+
+// pressOrder gives permissions, questions, and ready sessions priority in
+// that order, retaining the dashboard's stable order within each category.
+func pressOrder(rows []Session, mode string) []Session {
+	var order []Session
+	switch mode {
+	case "all":
+		return rows
+	case "waiting", "priority":
+		for _, question := range []bool{false, true} {
+			for _, row := range rows {
+				if row.State == Waiting && row.IsQuestion() == question {
+					order = append(order, row)
+				}
 			}
 		}
-		seen = seen || s.Key() == previous
+		if mode == "waiting" {
+			return order
+		}
+	case "finished":
+	default:
+		return nil
 	}
-	if first >= 0 {
-		return rows[first], true
+	for _, row := range rows {
+		if row.State == Finished {
+			order = append(order, row)
+		}
 	}
-	return Session{}, false
+	return order
 }

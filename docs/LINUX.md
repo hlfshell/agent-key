@@ -1,0 +1,55 @@
+# agent-key on Linux
+
+agent-key runs as your desktop user and opens its dashboard in a GTK desktop window. It controls a NeoKey Trinkey M0 over USB and brings your existing terminal or editor windows forward.
+
+## Get started
+
+1. Extract the `amd64` (x86-64) or `arm64` Linux release. Install the desktop dependencies. On Ubuntu 24.04:
+
+   ```sh
+   sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+   sudo apt install gir1.2-ayatanaappindicator3-0.1
+   ```
+
+   The second command adds optional tray support. Your desktop needs to support StatusNotifier or AppIndicator icons. Run `bash flash-neokey.sh` for a fresh board. On a board already running the bundled CircuitPython and `boot.py`, copy `restore/key_lights.py` and then `restore/code.py` to **CIRCUITPY**, eject it, and unplug and reconnect.
+2. Put the binary at a stable path. The installer records its absolute path in your agent hooks.
+
+   ```sh
+   install -Dm755 agentkey "$HOME/.local/bin/agentkey"
+   "$HOME/.local/bin/agentkey" install codex
+   "$HOME/.local/bin/agentkey" serve
+   ```
+
+3. In another terminal, restart Codex. Open **/hooks**, review and trust the agent-key hooks. Then start a fresh turn. If Codex pauses to request approval, the key should blink amber. Respond in Codex itself.
+4. Touch the copper pad or run `"$HOME/.local/bin/agentkey" show` to open the dashboard. Choose the existing terminal window next to the session. While a session is waiting on you or ready for another task, press the mechanical switch to focus its linked window.
+
+`install claude opencode` enables those adapters as well. `uninstall codex` removes the matching Codex hooks. Run the helper inside your graphical login so it can reach your compositor. Keep it running in a terminal during testing.
+
+The Codex adapter reads metadata from session, prompt, permission, tool and turn-end hooks. It emits no approval decision. When Codex declines an approval without a tool result, the alert clears at turn end or interruption. Permission hooks do not expose a tool-call ID, so requests with the same turn and tool share an alert. Question alerts depend on Codex exposing the question tool through its lifecycle hooks.
+
+The dashboard uses the title supplied by the harness or Codex's local session index, with the project name as a fallback. If a linked window closes, the session row shows **Window closed** and offers to relink it. The row stays until the harness reports that the session ended or its events expire. Codex can keep a thread open after you switch away from it. [Codex SessionEnd](https://learn.chatgpt.com/docs/hooks#sessionend)
+
+## Customize the lights
+
+Open **Settings → Lights**. Choose a state, adjust RGB, effect, cycle time and brightness, then use **Flash on key** to preview or **Save** to keep the settings. **Device → LED calibration** adjusts gamma and individual red, green and blue channel gains. Settings are saved in `~/.config/agent-key/lights.json` by default. The board has its own defaults, and the helper applies your preferences when it connects to current firmware.
+
+By default a press cycles through permission requests, questions, then sessions ready for another task. If there is no eligible session, it opens the dashboard. Touch always opens the dashboard. Press behavior can also be changed in the Lights settings.
+
+The helper opens a browser if GTK cannot start. To pick browser mode explicitly, start the helper with `AGENT_KEY_BROWSER=1 agentkey serve`.
+
+## Window switching
+
+| Desktop | What the helper uses |
+|---|---|
+| Hyprland | `hyprctl` from the current Hyprland session |
+| KDE Plasma on Wayland | [kdotool](https://github.com/jinliu/kdotool) on your PATH |
+| Ubuntu GNOME on Wayland | The [Window Calls](https://extensions.gnome.org/extension/4724/window-calls/) GNOME Shell extension and `busctl` |
+| X11 | `wmctrl` on your PATH |
+
+Install the backend appropriate for your desktop. USB alerts and the dashboard work without a window backend. Use `agentkey doctor` to check the detected desktop and USB state. If opening the serial device returns a permission error, check the device's group. Ubuntu typically uses `dialout`. Restart your login session after changing group membership.
+
+## Quick test
+
+With the helper running, try `agentkey demo`, `agentkey show`, and `agentkey demo clear`. The demo runs independently of Codex. `agentkey demo touch` and `agentkey demo press` exercise the hardware actions without a board. For a real Codex approval test, leave the CLI's permission prompt waiting, check for a waiting request in `agentkey doctor`, then link the window and press the key.
+
+Build from source with `go build -o agentkey ./cmd/agentkey` on Linux.

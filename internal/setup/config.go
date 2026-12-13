@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-
 	"strings"
 )
 
@@ -20,11 +19,9 @@ var plugin string
 //go:embed opencode_v1.js
 var previousPlugin string
 
-type Target struct{ Agent, Env, File, Executable string }
+const legacyBrand = "Agent" + " Key"
 
-func Plugin(t Target) []byte {
-	return renderPlugin(t, plugin)
-}
+type Target struct{ Agent, Env, File, Executable string }
 
 func renderPlugin(t Target, source string) []byte {
 	exe, _ := json.Marshal(t.Executable)
@@ -66,13 +63,22 @@ func group(t Target, event string) map[string]any {
 	// Claude Code 2.1.139+ exec form preserves native and WSL paths verbatim.
 	hook := map[string]any{"type": "command", "command": t.Executable, "args": []any{"event", "claude", t.Env}, "timeout": json.Number("3")}
 	g := map[string]any{"hooks": []any{hook}}
+	if t.Agent == "codex" {
+		delete(hook, "args")
+		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+		hook["command"] = quote(t.Executable) + " event codex " + quote(t.Env)
+		hook["statusMessage"] = "Updating agent-key"
+		if event == "PreToolUse" {
+			g["matcher"] = "^request_user_input$"
+		}
+	}
 	if event == "Notification" {
 		g["matcher"] = "permission_prompt"
 	}
 	return g
 }
 
-func claudeSettings(t Target, data []byte, install bool) ([]byte, error) {
+func hookSettings(t Target, data []byte, install bool) ([]byte, error) {
 	root := map[string]any{}
 	if len(data) > 0 {
 		if !json.Valid(data) {
@@ -99,12 +105,23 @@ func claudeSettings(t Target, data []byte, install bool) ([]byte, error) {
 		root["hooks"] = hooks
 	}
 	changed := false
-	for _, event := range []string{"SessionStart", "PreToolUse", "PermissionRequest", "Notification", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop", "SessionEnd"} {
+	events := []string{"SessionStart", "PreToolUse", "PermissionRequest", "Notification", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop", "SessionEnd"}
+	if t.Agent == "codex" {
+		events = []string{"SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"}
+	}
+	for _, event := range events {
 		groups, ok := hooks[event].([]any)
 		if _, exists := hooks[event]; exists && !ok {
 			return nil, fmt.Errorf("%s hooks must be an array", event)
 		}
 		own := group(t, event)
+		wanted := own["hooks"].([]any)[0]
+		var legacy any
+		if t.Agent == "codex" {
+			hook := group(t, event)["hooks"].([]any)[0].(map[string]any)
+			hook["statusMessage"] = "Updating " + legacyBrand
+			legacy = hook
+		}
 		found := false
 		cleaned := make([]any, 0, len(groups))
 		for _, entry := range groups {
@@ -114,9 +131,12 @@ func claudeSettings(t Target, data []byte, install bool) ([]byte, error) {
 				cleaned = append(cleaned, entry)
 				continue
 			}
-			wanted := own["hooks"].([]any)[0]
 			kept := make([]any, 0, len(handlers))
 			for _, h := range handlers {
+				if legacy != nil && reflect.DeepEqual(h, legacy) {
+					changed = true
+					continue
+				}
 				if reflect.DeepEqual(h, wanted) {
 					found = true
 					if !install {
@@ -141,10 +161,9 @@ func claudeSettings(t Target, data []byte, install bool) ([]byte, error) {
 		}
 		if len(cleaned) > 0 {
 			hooks[event] = cleaned
-		} else if found && !install {
+		} else if !install && len(groups) > 0 {
 			delete(hooks, event)
 		}
-
 	}
 	if !changed {
 		return data, nil
@@ -156,7 +175,7 @@ func claudeSettings(t Target, data []byte, install bool) ([]byte, error) {
 	return append(out, '\n'), err
 }
 
-// Apply only removes the exact generated plugin or matching Claude hook groups.
+// Apply preserves unrelated hooks and locally modified plugins.
 func Apply(t Target, install bool) error {
 	old, err := os.ReadFile(t.File)
 	missing := os.IsNotExist(err)
@@ -168,9 +187,14 @@ func Apply(t Target, install bool) error {
 	}
 	switch t.Agent {
 	case "opencode":
-		data := Plugin(t)
+		data := renderPlugin(t, plugin)
 		current := bytes.Equal(data, old)
-		if !missing && !current && !bytes.Equal(renderPlugin(t, previousPlugin), old) {
+		legacyHeader := func(source string) string {
+			return strings.Replace(source, "// agent-key adapter", "// "+legacyBrand+" adapter", 1)
+		}
+		if !missing && !current && !bytes.Equal(renderPlugin(t, previousPlugin), old) &&
+			!bytes.Equal(renderPlugin(t, legacyHeader(plugin)), old) &&
+			!bytes.Equal(renderPlugin(t, legacyHeader(previousPlugin)), old) {
 			return fmt.Errorf("existing plugin differs, preserved %s", t.File)
 		}
 		if !install {
@@ -179,11 +203,11 @@ func Apply(t Target, install bool) error {
 		if !current {
 			return AtomicWrite(t.File, data)
 		}
-	case "claude":
+	case "claude", "codex":
 		if !missing && len(old) == 0 {
-			return errors.New("empty Claude settings file; preserved")
+			return fmt.Errorf("empty %s configuration file, preserved %s", t.Agent, t.File)
 		}
-		data, err := claudeSettings(t, old, install)
+		data, err := hookSettings(t, old, install)
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.File, err)
 		}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-key</title>
+<link rel="stylesheet" href="/dashboard.css">
+<script defer src="/dashboard.js"></script>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="brand"><span class="brand-cap" aria-hidden="true"><i></i></span><h1>agent<span>-</span>key</h1><span id="breadcrumb" hidden>/ <strong>Settings</strong></span></div>
+    <div class="top-actions"><span id="board" class="board chip">Looking for NeoKey Trinkey</span><button id="settings" class="primary" type="button">Settings</button><button id="back" type="button" hidden>← Dashboard</button></div>
+  </header>
+
+  <section id="dashboard">
+    <section class="hero card" aria-label="Current key state">
+      <div class="device-zone" id="hero-device"></div>
+      <div class="hero-copy">
+        <p class="kicker" id="hero-label"></p>
+        <h2 id="status" aria-live="polite">Connecting</h2>
+        <p id="description"></p>
+        <span id="next" class="chip"></span>
+        <p id="notice" class="notice" role="status" hidden></p>
+      </div>
+    </section>
+    <section id="session-section">
+      <header class="section-head"><h2>Sessions <small id="count"></small></h2><div class="segmented" id="filters" aria-label="Filter sessions"></div></header>
+      <ul id="sessions" class="card rows" aria-label="Agent sessions"></ul>
+      <div id="empty" class="card empty" hidden><h3>Connect an agent</h3><p>Install an adapter, then start a session.</p><button id="connect">Agent harnesses</button></div>
+    </section>
+  </section>
+
+  <section id="prefs" class="prefs" hidden>
+    <nav id="nav" aria-label="Settings">
+      <button data-page="lights">Lights</button>
+      <button data-page="device">Device</button>
+      <button data-page="agents">Agent harnesses</button>
+      <button data-page="windows">Windows</button>
+      <button data-page="general">General</button>
+    </nav>
+    <section data-view="lights">
+      <h2 class="page-title">Lights</h2>
+      <p class="page-intro">Pick a color and effect for each state. The key shows the state that most needs you.</p>
+      <div class="lights-grid">
+        <div class="card state-list" id="state-list" aria-label="Light states"></div>
+        <article class="card editor">
+          <div class="editor-preview device-zone">
+            <div id="editor-device"></div>
+            <div><p class="kicker">Preview</p><h3 id="preview-title"></h3><p id="preview-detail"></p></div>
+          </div>
+          <div class="editor-body">
+            <div class="editor-label"><h3>Color</h3><div class="color-fields"><input id="color" type="color" aria-label="Pick an RGB color"><label>Hex <input id="hex" type="text" maxlength="7" spellcheck="false" autocomplete="off"></label></div></div>
+            <div id="swatches" class="swatches" aria-label="Preset colors"></div>
+            <div class="channel red"><label for="red">R</label><input id="red" type="range" min="0" max="255"><output id="red-value" for="red"></output></div>
+            <div class="channel green"><label for="green">G</label><input id="green" type="range" min="0" max="255"><output id="green-value" for="green"></output></div>
+            <div class="channel blue"><label for="blue">B</label><input id="blue" type="range" min="0" max="255"><output id="blue-value" for="blue"></output></div>
+            <h3 class="control-title">Effect</h3>
+            <div class="segments effects" id="effects" aria-label="Light effect"></div>
+            <div class="speed-grid">
+              <label><span>Cycle length <output id="period-value" for="period"></output></span><input id="period" type="range" min="400" max="6000" step="100"><small>Fast <span>Slow</span></small></label>
+              <label><span>Brightness <output id="brightness-value" for="brightness"></output></span><input id="brightness" type="range" min="5" max="100"><small>Dim <span>Full</span></small></label>
+            </div>
+            <label class="press-label" for="press-choice">When the key is pressed</label>
+            <select id="press-choice">
+              <option value="dashboard">Open the dashboard</option>
+              <option value="priority">Cycle through permissions, questions, then ready sessions</option>
+              <option value="all">Cycle through connected sessions</option>
+              <option value="waiting">Cycle through waiting sessions</option>
+              <option value="finished">Cycle through finished sessions</option>
+              <option value="none">Do nothing</option>
+            </select>
+            <div class="editor-footer">
+              <button id="reset">Reset this state</button>
+              <div><button id="flash">Flash on key</button><button id="save" class="primary">Save</button></div>
+            </div>
+            <p id="settings-notice" role="status" class="notice"></p>
+          </div>
+        </article>
+      </div>
+    </section>
+    <section data-view="device" hidden>
+      <h2 class="page-title">Device</h2>
+      <div class="card inset">
+        <p id="device-info"></p>
+        <h3>LED calibration</h3>
+        <p>Adjust gamma and channel gains to match how your NeoPixel looks. Start with neutral gains and compare the white preset.</p>
+        <div id="calibration"></div>
+        <button id="save-calibration" class="primary">Save calibration</button>
+        <p id="calibration-notice" class="notice" role="status"></p>
+      </div>
+    </section>
+    <section data-view="agents" hidden>
+      <h2 class="page-title">Agent harnesses</h2>
+      <div class="card inset">
+        <details open><summary>Codex</summary><p>Run <code>agentkey install codex</code>, restart Codex, and review and trust the hooks in <code>/hooks</code>.</p></details>
+        <details><summary>Claude Code</summary><p>Run <code>agentkey install claude</code>, then restart Claude Code.</p></details>
+        <details><summary>OpenCode</summary><p>Run <code>agentkey install opencode</code>, then restart OpenCode.</p></details>
+        <details><summary>Another harness</summary><p>Send one JSON event per invocation. Use a matching request ID for each <code>ask</code> and <code>reply</code>.</p><pre><code>printf '%s\n' '{"session_id":"task-1","kind":"connect"}' |
+  agentkey event my-harness Linux</code></pre></details>
+      </div>
+    </section>
+    <section data-view="windows" hidden>
+      <h2 class="page-title">Windows</h2>
+      <div class="card inset"><p>Link a session to the terminal or editor that holds it. Closed windows are marked on the dashboard so you can choose a replacement.</p><button id="window-dashboard">View sessions</button></div>
+    </section>
+    <section data-view="general" hidden>
+      <h2 class="page-title">General</h2>
+      <div class="card inset"><label class="toggle"><input type="checkbox" id="dnd"> Do not disturb</label><p>Turn off the LED. Key presses still work.</p></div>
+    </section>
+  </section>
+</main>
+<dialog id="picker" class="card">
+  <header class="section-head"><h2>Choose a window</h2><button id="close-picker">Close</button></header>
+  <p id="picker-title"></p><p id="picker-state" role="status"></p><ul id="windows"></ul>
+</dialog>
+</body>
+</html>

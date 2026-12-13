@@ -38,7 +38,9 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 		Hook         string `json:"hook_event_name"`
 		Notification string `json:"notification_type"`
 		Tool         string `json:"tool_name"`
+		Label        string `json:"tool"`
 		ToolID       string `json:"tool_use_id"`
+		Turn         string `json:"turn_id"`
 		Kind         string `json:"kind"`
 		Request      string `json:"request_id"`
 	}
@@ -72,8 +74,35 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 		case "SessionEnd":
 			e.Kind = "disconnect"
 		}
+	case "codex":
+		e.Tool = fields.Tool
+		switch fields.Hook {
+		case "SessionStart":
+			e.Kind = "connect"
+		case "UserPromptSubmit":
+			e.Kind = "resume"
+		case "PermissionRequest", "PreToolUse", "PostToolUse":
+			if fields.Turn != "" && fields.Tool != "" && (fields.Hook != "PreToolUse" || e.IsQuestion()) {
+				e.Kind = "ask"
+				if fields.Hook == "PostToolUse" {
+					e.Kind = "reply"
+				}
+				// PermissionRequest does not expose a tool-use ID.
+				e.Request = fields.Turn + "/" + fields.Tool
+				if e.IsQuestion() && fields.ToolID != "" {
+					e.Request += "/" + fields.ToolID
+				}
+			}
+		case "Stop", "Interrupt":
+			e.Kind = "finish"
+		case "SessionEnd":
+			e.Kind = "disconnect"
+		}
 	default:
 		e.Kind, e.Request, e.Tool = fields.Kind, fields.Request, fields.Tool
+		if fields.Label != "" {
+			e.Tool = fields.Label
+		}
 	}
 	if !e.Valid() {
 		return Event{}, errors.New("unsupported or incomplete event")

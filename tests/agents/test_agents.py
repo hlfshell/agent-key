@@ -1,4 +1,4 @@
-"""Drive a real CLI permission lifecycle and observe the Agent Key helper."""
+"""Drive a real CLI permission lifecycle and observe the agent-key helper."""
 import argparse
 from contextlib import ExitStack
 import json
@@ -178,7 +178,7 @@ def test_opencode(stack, env, project, model, helper):
             return False
 
     wait_for("OpenCode server startup", ready)
-    session = api("/session", {"title": "Agent Key integration test"})["id"]
+    session = api("/session", {"title": "agent-key integration test"})["id"]
     proof = project / "agent-key-proof"
     for choice in ("allow", "deny", "text only"):
         baseline = len(helper.history())

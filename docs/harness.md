@@ -17,6 +17,6 @@ Publish one JSON event on stdin to the installed `agentkey.exe`. Use a stable lo
 | `update` | Session metadata changes |
 | `disconnect` | The session closes |
 
-Use the same `request_id` for an `ask` and its corresponding `reply`. Optional fields include `title`, `cwd` and a short `tool` label. Keep prompts, arguments and secrets out of the payload. The helper expires sessions that stop reporting without disconnecting after four hours.
+Use the same `request_id` for an `ask` and its corresponding `reply`. Optional fields include `title`, `cwd` and a short `tool` label. Use `"tool":"Question"` to classify a question separately from a permission request. Keep prompts, arguments and secrets out of the payload. The helper expires sessions that stop reporting without disconnecting after four hours.
 
-From WSL, invoke the Windows executable through its `wslpath`-translated path and use an environment such as `WSL/Ubuntu-24.04`. Use **Choose window** in the Agent Key dashboard to link the terminal.
+From WSL, invoke the Windows executable through its `wslpath`-translated path and use an environment such as `WSL/Ubuntu-24.04`. Use **Choose window** in the agent-key dashboard to link the terminal.

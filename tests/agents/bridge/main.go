@@ -1,3 +1,5 @@
+//go:build linux
+
 // Linux test transport for the shipping adapter installer, decoder and attention queue.
 // One process owns the queue. Each hook or plugin invocation starts a short-lived client.
 package main
@@ -14,7 +16,6 @@ import (
 	"agentkey/internal/attention"
 	"agentkey/internal/device"
 	"agentkey/internal/setup"
-	"go.bug.st/serial"
 )
 
 type message struct {
@@ -58,39 +59,13 @@ func (d *display) Input(press bool) {
 		fmt.Printf("%s: %d sessions\n", state.Label(), len(rows))
 		return
 	}
-	if session, ok := attention.NextSession(state, rows, d.last); ok {
+	if session, ok := attention.NextSession(rows, "priority", d.last); ok {
 		d.last = session.Key()
 		fmt.Printf("Selected %s (%s)\n", session.Name(), session.Env)
 	}
 }
 
 func (*display) Device(status string) { fmt.Println(status) }
-
-func connectBoard(name string, board *display) error {
-	port, err := serial.Open(name, &serial.Mode{
-		BaudRate:          115200,
-		InitialStatusBits: &serial.ModemOutputBits{DTR: true},
-	})
-	if err != nil {
-		return err
-	}
-	defer port.Close()
-	if err := port.SetReadTimeout(80 * time.Millisecond); err != nil {
-		return err
-	}
-	return device.Run(context.Background(), port, name, board)
-}
-
-func monitorBoard(name string, board *display) {
-	var lastError string
-	for {
-		if err := connectBoard(name, board); err != nil && err.Error() != lastError {
-			lastError = err.Error()
-			fmt.Fprintf(os.Stderr, "NeoKey disconnected or unavailable: %v. Retrying.\n", err)
-		}
-		time.Sleep(time.Second)
-	}
-}
 
 func serve(agent, file string) error {
 	exe, err := os.Executable()
@@ -110,7 +85,7 @@ func serve(agent, file string) error {
 	q := &board.q
 	serialName := os.Getenv("AGENT_KEY_TEST_SERIAL")
 	if serialName != "" {
-		go monitorBoard(serialName, &board)
+		go device.Monitor(context.Background(), &board, serialName)
 	}
 	var history []transition
 	for {
@@ -138,7 +113,7 @@ func serve(agent, file string) error {
 				state, rows := q.Dashboard()
 				s := snapshot{Pending: q.Pending(), LED: state, History: history}
 				if m.Command == "select" {
-					if session, ok := attention.NextSession(state, rows, board.last); ok {
+					if session, ok := attention.NextSession(rows, "priority", board.last); ok {
 						board.last = session.Key()
 						s.Selected = &session
 					}

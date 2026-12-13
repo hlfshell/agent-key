@@ -24,23 +24,46 @@ func Run(ctx context.Context, port io.ReadWriter, name string, ui Display) error
 		}
 		return err
 	}
-	if err := send("hello"); err != nil {
-		return err
-	}
+	const helloInterval = 250 * time.Millisecond
 	deadline := time.Now().Add(2 * time.Second)
+	var nextHello time.Time
 	var sent time.Time
 	var state string
+	capable, supportsCapabilities := ui.(interface{ RGBSupport(bool) })
+	if supportsCapabilities {
+		capable.RGBSupport(false)
+		defer capable.RGBSupport(false)
+	}
 	ready := false
+	connected := false
 	dashboard := false
+	rgb := false
 	var buf [64]byte
 	var line []byte
 	overflow := false
 	for ctx.Err() == nil {
-		if time.Now().After(deadline) {
-			return errors.New("NeoKey handshake or heartbeat timed out")
+		now := time.Now()
+		if now.After(deadline) {
+			if ready {
+				return errors.New("NeoKey stopped acknowledging LED commands")
+			}
+			return errors.New("NeoKey did not answer the USB handshake")
+		}
+		if !ready && !now.Before(nextHello) {
+			if err := send("hello"); err != nil {
+				return err
+			}
+			nextHello = now.Add(helloInterval)
 		}
 		if ready {
 			desired := ui.LED()
+			if rgb {
+				if lights, ok := ui.(interface{ RGB() string }); ok {
+					if frame := lights.RGB(); frame != "" {
+						desired = frame
+					}
+				}
+			}
 			if !dashboard {
 				switch desired {
 				case "disconnected", "working":
@@ -75,14 +98,28 @@ func Run(ctx context.Context, port io.ReadWriter, name string, ui Display) error
 				case "AK1 ready":
 					if !ready {
 						ready = true
-						ui.Device("Connected on " + name)
+						deadline = time.Now().Add(3500 * time.Millisecond)
 					}
-					deadline = time.Now().Add(3500 * time.Millisecond)
+					// Each hello puts the key back into idle, including retries.
+					sent = time.Time{}
 				case "AK1 alive":
-					if ready {
+					if !sent.IsZero() {
+						if !connected {
+							connected = true
+							ui.Device("Connected on " + name)
+						}
 						deadline = time.Now().Add(3500 * time.Millisecond)
 					}
 				case "AK1 dashboard":
+					dashboard = ready
+				case "AK1 rgb":
+					if !ready {
+						break
+					}
+					if supportsCapabilities {
+						capable.RGBSupport(true)
+					}
+					rgb = true
 					dashboard = true
 				case "AK1 press", "AK1 touch":
 					if ready {

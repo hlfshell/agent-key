@@ -53,7 +53,7 @@ func run(args []string) error {
 		if err != nil {
 			return fmt.Errorf("helper unavailable (%w); run agentkey.exe install", err)
 		}
-		fmt.Printf("Helper running. %s. Unacknowledged alerts: %d\n", res.Board, res.Pending)
+		fmt.Printf("Helper running. %s. Waiting requests: %d\n", res.Board, res.Pending)
 		return nil
 	default:
 		return fmt.Errorf("usage: agentkey.exe [install | uninstall | show | doctor | demo]")

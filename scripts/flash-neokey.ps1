@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $RuntimeName = 'adafruit-circuitpython-adafruit_neokey_trinkey_m0-en_US-10.3.2.uf2'
 $RuntimeHash = '0617ADF1168C9C57CA14EF9CD7EA9D18D9C2DF3643AC62BC3EF5F4C0CF8BCAA9'
 $BoardId = 'adafruit_neokey_trinkey_m0'
-$FirmwareFiles = 'boot.py', 'code.py'
+$FirmwareFiles = 'boot.py', 'key_lights.py', 'code.py'
 
 function Get-NeoKey {
     $keys = @(Get-PnpDevice -PresentOnly |
@@ -82,6 +82,44 @@ function Confirm-Scripts([string]$Drive, [hashtable]$Expected) {
     }
 }
 
+function Confirm-Handshake {
+    if (Get-Process -Name agentkey -ErrorAction SilentlyContinue) {
+        Write-Warning 'The helper may own the port. Skipped direct serial test. Run agentkey.exe doctor and check for Connected.'
+        return
+    }
+    $ports = @(Get-PnpDevice -PresentOnly | Where-Object {
+        $_.InstanceId -match '^USB\\VID_239A&PID_8100[&\\]' -and $_.Class -eq 'Ports'
+    })
+    if ($ports.Count -ne 1 -or $ports[0].FriendlyName -notmatch '\((COM\d+)\)') {
+        throw 'Expected one NeoKey serial port. Check Device Manager and reconnect without pressing reset.'
+    }
+    $serial = [System.IO.Ports.SerialPort]::new($Matches[1], 115200)
+    try {
+        $serial.DtrEnable = $true
+        $serial.WriteTimeout = 500
+        $serial.Open()
+        $serial.DiscardInBuffer()
+        $reply = ''
+        for ($attempt = 0; $attempt -lt 8; $attempt++) {
+            $serial.WriteLine('AK1 hello')
+            Start-Sleep -Milliseconds 250
+            $reply += $serial.ReadExisting()
+            if ($reply.Contains("AK1 ready`nAK1 dashboard`nAK1 rgb`n")) { break }
+        }
+        if ($attempt -eq 8) { throw 'The files match but the NeoKey did not complete the RGB handshake.' }
+        foreach ($command in ('AK1 idle', 'AK1 rgb 030946 pulse 3000')) {
+            $serial.WriteLine($command)
+            Start-Sleep -Milliseconds 250
+            if (-not $serial.ReadExisting().Contains("AK1 alive`n")) {
+                throw "NeoKey did not acknowledge $command."
+            }
+        }
+        Write-Host 'PASS: NeoKey answered the handshake and acknowledged named and RGB commands.'
+    } finally {
+        $serial.Dispose()
+    }
+}
+
 function Request-Yes([string]$Prompt) {
     return (Read-Host "$Prompt [y/N]") -match '^\s*y(?:es)?\s*$'
 }
@@ -93,7 +131,7 @@ if (-not $key) {
 }
 Write-Host "Detected $($key.FriendlyName) ($($key.InstanceId.Split('\')[1]))."
 
-if (-not (Request-Yes 'Flash CircuitPython and install the Agent Key scripts?')) {
+if (-not (Request-Yes 'Flash CircuitPython and install the agent-key scripts?')) {
     Write-Host 'Flash skipped.'
     return
 }
@@ -103,18 +141,36 @@ if (-not $FirmwareDirectory) {
     $restore = Join-Path $PSScriptRoot 'restore'
     if (Test-Path -LiteralPath $restore -PathType Container) {
         $FirmwareDirectory = $restore
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'boot.py') -PathType Leaf)) {
+        $FirmwareDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) 'firmware'
     }
+}
+$expected = @{}
+foreach ($name in $FirmwareFiles) {
+    $expected[$name] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $FirmwareDirectory $name)).Hash
 }
 $image = Join-Path $FirmwareDirectory $RuntimeName
 if (-not (Test-Path -LiteralPath $image -PathType Leaf)) {
     $image = Join-Path (Join-Path $FirmwareDirectory 'runtime') $RuntimeName
 }
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $image).Hash -ne $RuntimeHash) {
-    throw "The UF2 checksum for $image does not match. Use the UF2 from the Agent Key release."
+if (-not (Test-Path -LiteralPath $image -PathType Leaf)) {
+    # A source checkout omits the UF2. Never put an unverified download on the key.
+    $url = "https://downloads.circuitpython.org/bin/$BoardId/en_US/$RuntimeName"
+    $download = [System.IO.Path]::GetTempFileName()
+    try {
+        Write-Host 'Downloading the pinned CircuitPython runtime...'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download -TimeoutSec 45
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash -ne $RuntimeHash) {
+            throw 'Downloaded NeoKey runtime does not match the pinned checksum.'
+        }
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $image))
+        Move-Item -LiteralPath $download -Destination $image
+    } finally {
+        if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
+    }
 }
-$expected = @{}
-foreach ($name in $FirmwareFiles) {
-    $expected[$name] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $FirmwareDirectory $name)).Hash
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $image).Hash -ne $RuntimeHash) {
+    throw "The UF2 checksum for $image does not match. Use the UF2 from the agent-key release."
 }
 
 $backup = Join-Path $env:LOCALAPPDATA ('AgentKey\firmware-backups\' + (Get-Date -Format 'yyyyMMdd-HHmmssfff'))
@@ -122,7 +178,7 @@ $backup = Join-Path $env:LOCALAPPDATA ('AgentKey\firmware-backups\' + (Get-Date 
 $runtimeDrive = Find-Drive 'CIRCUITPY'
 if ($runtimeDrive) {
     [void](Get-Runtime $runtimeDrive)
-    foreach ($name in ('boot.py', 'code.py', 'main.py')) {
+    foreach ($name in ($FirmwareFiles + 'main.py')) {
         $old = Join-Path $runtimeDrive $name
         if (Test-Path -LiteralPath $old -PathType Leaf) {
             Copy-Item -LiteralPath $old -Destination $backup
@@ -168,9 +224,9 @@ foreach ($name in $FirmwareFiles) {
     Copy-Item -LiteralPath (Join-Path $FirmwareDirectory $name) -Destination $runtimeDrive
 }
 Confirm-Scripts $runtimeDrive $expected
-Write-Host 'CircuitPython 10.3.2 detected. Both Agent Key scripts match the release.'
+Write-Host 'CircuitPython 10.3.2 detected. All three agent-key scripts match the release.'
 
-$verify = Request-Yes 'Test the installation after a full unplug and reconnect?'
+$verify = Request-Yes 'Verify the files and test the USB handshake after reconnecting?'
 Write-Host 'Close any CIRCUITPY files and eject CIRCUITPY using File Explorer if Eject is available.'
 [void](Read-Host 'Unplug the NeoKey, then press Enter')
 Wait-NeoKey $false
@@ -180,6 +236,7 @@ if ($verify) {
     $runtimeDrive = Wait-Drive 'CIRCUITPY' 'boot_out.txt'
     Confirm-Runtime $runtimeDrive
     Confirm-Scripts $runtimeDrive $expected
-    Write-Host 'PASS: The board rebooted into CircuitPython 10.3.2 and both scripts still match after reconnect.'
-    Write-Host 'To check the LED and controls with Agent Key installed, run agentkey.exe doctor and agentkey.exe demo.'
+    Write-Host 'The board rebooted into CircuitPython 10.3.2 and all three scripts still match after reconnect.'
+    Confirm-Handshake
+    Write-Host 'To check the LED and controls with agent-key installed, run agentkey.exe doctor and agentkey.exe demo.'
 }

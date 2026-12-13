@@ -1,5 +1,6 @@
-"""Agent Key for Adafruit #5020. Protocol and timing are in docs/protocol.md."""
+"""agent-key for Adafruit #5020. Protocol and timing are in docs/protocol.md."""
 import time
+import gc
 import board
 import digitalio
 import neopixel
@@ -8,17 +9,11 @@ import touchio
 import usb_cdc
 
 
-# NeoPixel colors use (red, green, blue), each channel from 0 to 255.
-# Keep levels low for a USB desk light. The desktop palette lives in palette_windows.go.
-LED_OFF = (0, 0, 0)
-LED_DISCONNECTED = (30, 0, 4)
-LED_IDLE = (32, 0, 5)
-LED_WORKING = (15, 25, 66)
-LED_ATTENTION = (48, 22, 0)
-LED_ATTENTION_LOW = (3, 1, 0)
-LED_FINISHED_HUE = (50, 83, 220)
-LED_FINISHED_SCALE = max(1, max(LED_FINISHED_HUE))
-LED_LEGACY_DONE = (0, 38, 4)
+# Compile lighting separately to limit peak heap usage on the SAMD21.
+gc.collect()
+from key_lights import DEFAULTS, animate, parse_override
+gc.collect()
+
 LED_PRESS = (18, 32, 42)
 LED_STARTUP_BLUE = 12
 
@@ -56,6 +51,7 @@ touch = Contact()
 line = bytearray()
 overflow = False
 mode = b"standalone"
+style = DEFAULTS[b"disconnected"]
 started = supervisor.ticks_ms()
 last_host = started
 flash = None
@@ -78,15 +74,18 @@ while True:
                     if line == b"AK1 hello":
                         mode = b"idle"
                         last_host = now
-                        port.write(b"AK1 ready\n")
-                        port.write(b"AK1 dashboard\n")
-                    elif mode != b"standalone" and line in (
-                        b"AK1 idle", b"AK1 attention", b"AK1 done",
-                        b"AK1 disconnected", b"AK1 working", b"AK1 finished"
-                    ):
-                        mode = bytes(line[4:])
-                        last_host = now
-                        port.write(b"AK1 alive\n")
+                        style = DEFAULTS[mode]
+                        port.write(b"AK1 ready\nAK1 dashboard\nAK1 rgb\n")
+                    elif mode != b"standalone" and line[:4] == b"AK1 ":
+                        frame = bytes(line)
+                        name = frame[4:]
+                        replacement = (parse_override(frame) if name.startswith(b"rgb ")
+                                       else DEFAULTS.get(name))
+                        if replacement is not None:
+                            mode = name
+                            style = replacement
+                            last_host = now
+                            port.write(b"AK1 alive\n")
                 line = bytearray()
                 overflow = False
             elif len(line) < 32:
@@ -102,28 +101,15 @@ while True:
     if touch.rising(pad.value, now) and mode != b"standalone":
         port.write(b"AK1 touch\n")
 
-    if mode == b"attention":
-        color = LED_ATTENTION if now % 1800 < 900 else LED_ATTENTION_LOW
-    elif mode == b"working":
-        color = LED_WORKING
-    elif mode == b"finished":
-        phase = now % 2400
-        brightness = 8 + min(phase, 2400 - phase) // 22
-        red, green, blue = LED_FINISHED_HUE
-        color = (red * brightness // LED_FINISHED_SCALE,
-                 green * brightness // LED_FINISHED_SCALE,
-                 blue * brightness // LED_FINISHED_SCALE)
-    elif mode == b"done":
-        color = LED_LEGACY_DONE
-    elif mode == b"idle":
-        color = LED_IDLE
+    if mode != b"standalone":
+        color = animate(style, now)
     elif flash is not None and elapsed(now, flash) < 200:
         color = LED_PRESS
     elif started is not None and elapsed(now, started) < 600:
         phase = elapsed(now, started)
         color = (0, min(phase, 600 - phase) // 12, LED_STARTUP_BLUE)
     else:
-        color = LED_DISCONNECTED if now % 2000 < 700 else LED_OFF
+        color = animate(DEFAULTS[b"disconnected"], now)
     if started is not None and elapsed(now, started) >= 600:
         started = None
     if flash is not None and elapsed(now, flash) >= 200:

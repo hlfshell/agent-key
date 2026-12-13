@@ -73,12 +73,6 @@ func wsl(args ...string) (string, error) {
 	return strings.TrimRight(strings.TrimPrefix(string(b), "\ufeff"), "\r\n"), nil
 }
 
-func fallbackEnv(name, fallback string) string {
-	if s := os.Getenv(name); s != "" {
-		return s
-	}
-	return fallback
-}
 func targets(exe, distro string, agents []string) ([]setup.Target, error) {
 	env := "Windows"
 	var claude, open string
@@ -344,7 +338,7 @@ func configure(install bool) error {
 		if _, err := call(request{Command: "show"}); err != nil {
 			return errors.Join(append(problems, err)...)
 		}
-		fmt.Println("Agent Key is running. Restart the selected agent sessions. Run agentkey.exe demo for a test alert.")
+		fmt.Println("agent-key is running. Restart the selected agent sessions. Run agentkey.exe demo for a test alert.")
 	}
 	return errors.Join(problems...)
 }

@@ -61,13 +61,14 @@ class FirmwareTest(unittest.TestCase):
                 50: b"lo\nAK1 attention\n", 3800: b"AK1 idle\n",
                 4100: b"AK1 hello\nAK1 done\n",
                 4220: b"AK1 working\n", 4250: b"AK1 finished\n",
-                4450: b"AK1 disconnected\n",
+                4450: b"AK1 disconnected\n", 4680: b"AK1 rgb AA1103 solid 1600\n",
+                4700: b"AK1 rgb AAFF03 solid 0\n",
             }
             port.incoming.extend(packets.get(tick, b""))
             pad.value = 80 <= tick < 110 or 130 <= tick < 500
             key.value = 210 <= tick < 230 or 250 <= tick < 500 or 3840 <= tick < 3970
             port.connected = not (4000 <= tick < 4070)
-            if tick >= 4500:
+            if tick >= 4800:
                 raise Finished
 
         modules = {
@@ -79,20 +80,24 @@ class FirmwareTest(unittest.TestCase):
             "touchio": SimpleNamespace(TouchIn=lambda _: pad),
             "usb_cdc": SimpleNamespace(data=port),
         }
-        with patch.dict(sys.modules, modules), self.assertRaises(Finished):
-            runpy.run_path(str(FIRMWARE / "code.py"))
-        self.assertEqual(port.writes, [
-            b"AK1 ready\n", b"AK1 dashboard\n", b"AK1 alive\n", b"AK1 touch\n", b"AK1 press\n",
-            b"AK1 ready\n", b"AK1 dashboard\n", b"AK1 alive\n",
-            b"AK1 alive\n", b"AK1 alive\n", b"AK1 alive\n",
+        with patch.object(sys, "path", [str(FIRMWARE), *sys.path]), patch.dict(sys.modules, modules):
+            with self.assertRaises(Finished):
+                runpy.run_path(str(FIRMWARE / "code.py"))
+        self.assertEqual(b"".join(port.writes).splitlines(), [
+            b"AK1 ready", b"AK1 dashboard", b"AK1 rgb", b"AK1 alive",
+            b"AK1 touch", b"AK1 press", b"AK1 ready", b"AK1 dashboard", b"AK1 rgb",
+            b"AK1 alive", b"AK1 alive", b"AK1 alive", b"AK1 alive", b"AK1 alive",
         ])
-        self.assertEqual(set(colors[60:180]), {(48, 22, 0), (3, 1, 0)})
+        self.assertEqual(set(colors[60:180]), {(230, 82, 2), (0, 0, 0)})
         self.assertEqual(colors[375], (0, 0, 0))
         self.assertEqual(colors[390], (18, 32, 42))
         self.assertEqual(colors[419], (0, 38, 4))
-        self.assertEqual(colors[423], (15, 25, 66))
+        self.assertEqual(colors[423], (3, 9, 70))
         self.assertGreater(len(set(colors[425:445])), 3)
-        self.assertEqual(colors[446], (30, 0, 4))
+        self.assertEqual(colors[446], (0, 0, 0))
+        self.assertEqual(colors[466], (51, 3, 3))
+        self.assertEqual(colors[-1], (170, 17, 3))
+
 
 
 if __name__ == "__main__":

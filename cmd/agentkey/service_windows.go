@@ -12,6 +12,7 @@ import (
 
 	"agentkey/internal/attention"
 	"agentkey/internal/device"
+	"agentkey/internal/lights"
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
@@ -68,16 +69,22 @@ func call(r request) (response, error) {
 }
 
 type service struct {
-	mu    sync.Mutex
-	queue attention.Queue
-	board string
-	state attention.State
-	rows  []attention.Session
-	last  [3]string
-	panel *panel
+	mu     sync.Mutex
+	queue  attention.Queue
+	board  string
+	state  attention.State
+	rows   []attention.Session
+	last   [3]string
+	panel  *panel
+	lights lights.Config
 }
 
 func (s *service) LED() string { s.mu.Lock(); defer s.mu.Unlock(); return string(s.state) }
+func (s *service) RGB() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lights.Frame(s.lights.States[s.state])
+}
 func (s *service) Device(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -99,7 +106,8 @@ func (s *service) Input(press bool) {
 
 func (s *service) inputLocked(press bool) {
 	if press {
-		if selected, ok := attention.NextSession(s.state, s.rows, s.last); ok {
+		mode := s.lights.States[s.state].Press
+		if selected, ok := attention.NextSession(s.rows, mode, s.last); ok {
 			s.last = selected.Key()
 			s.panel.focus(selected)
 			return
@@ -125,9 +133,8 @@ func (s *service) handle(c net.Conn, cancel context.CancelFunc) {
 			s.queue.Apply(r.Event, now)
 		}
 	case "demo":
-		// Replace the previous test alert, including an acknowledged one.
 		s.queue.Apply(attention.Event{Agent: "claude", Env: "Demo", Session: "agent-key-demo", Cwd: `C:\demo\robot-sim`, Kind: "resume", At: now}, now)
-		s.queue.Apply(attention.Event{Agent: "claude", Env: "Demo", Session: "agent-key-demo", Cwd: `C:\demo\robot-sim`, Title: "Agent Key test alert", Kind: "ask", At: now.Add(time.Nanosecond)}, now)
+		s.queue.Apply(attention.Event{Agent: "claude", Env: "Demo", Session: "agent-key-demo", Cwd: `C:\demo\robot-sim`, Title: "agent-key test alert", Kind: "ask", At: now.Add(time.Nanosecond)}, now)
 	case "clear":
 		s.queue.Apply(attention.Event{Agent: "claude", Env: "Demo", Session: "agent-key-demo", Kind: "disconnect", At: now}, now)
 	case "press", "touch":
@@ -163,7 +170,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	s := &service{panel: p, board: "Looking for NeoKey"}
+	s := &service{panel: p, board: "Looking for NeoKey", lights: lights.Defaults()}
 	s.refresh()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -1,5 +1,5 @@
 # Built release files and the downloaded runtime
-/dist/
+dist/
 /firmware/runtime/*.uf2
 
 # Local notes, tools, and generated files
@@ -12,3 +12,8 @@ __pycache__/
 *.exe
 *.test
 .DS_Store
+
+# Locally unpacked release and design handoff files
+/agentkey
+/zip_tmp/
+/agent-key-design-handoff.zip

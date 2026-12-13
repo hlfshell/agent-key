@@ -272,8 +272,8 @@ func (v *panelView) click(button uintptr) {
 }
 
 var setupDetails = []string{
-	"Connect Claude Code\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted Agent Key folder. Select claude and choose Windows or your WSL distro.\n\n2. Restart Claude Code and send a prompt. Allow Claude Code's normal permission prompt to appear. A waiting session shows up here.\n\n3. If the session has no window yet, choose its terminal beside the session title.",
-	"Connect OpenCode\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted Agent Key folder. Select opencode and choose Windows or your WSL distro.\n\n2. Restart OpenCode. Start a fresh session and ask it to run a command requiring approval. OpenCode 1.18.21 was used for this integration.\n\n3. Choose the hosting terminal beside the session title when a window has not been detected automatically.",
+	"Connect Claude Code\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted agent-key folder. Select claude and choose Windows or your WSL distro.\n\n2. Restart Claude Code and send a prompt. Allow Claude Code's normal permission prompt to appear. A waiting session shows up here.\n\n3. If the session has no window yet, choose its terminal beside the session title.",
+	"Connect OpenCode\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted agent-key folder. Select opencode and choose Windows or your WSL distro.\n\n2. Restart OpenCode. Start a fresh session and ask it to run a command requiring approval. OpenCode 1.18.21 was used for this integration.\n\n3. Choose the hosting terminal beside the session title when a window has not been detected automatically.",
 	"Connect another harness\n\nPublish one JSON event on stdin to the installed agentkey.exe. Use a stable lowercase harness name and session ID.\n\nPowerShell example\n'{\"session_id\":\"sample\",\"title\":\"Review build\",\"kind\":\"connect\"}' | & \"$env:LOCALAPPDATA\\AgentKey\\agentkey.exe\" event my-harness Windows\n\nSend connect, resume, finish, and disconnect for the session lifecycle. Use update for title changes. Send ask and reply with the same request_id for an approval or question. Optional fields include cwd, title and tool.\n\nIn WSL, invoke the same installed Windows executable through interop and use WSL/<distro> as the environment. Use Choose window to link the terminal.",
 }
 
@@ -399,7 +399,7 @@ func newPanel() (*panel, error) {
 			ready <- err
 			return
 		}
-		hwnd, _, err := createWindow.Call(0, uintptr(atom), uintptr(unsafe.Pointer(wide("Agent Key"))),
+		hwnd, _, err := createWindow.Call(0, uintptr(atom), uintptr(unsafe.Pointer(wide("agent-key"))),
 			0x00ef0000, 0x80000000, 0x80000000, v.px(760), v.px(658), 0, 0, v.instance, 0)
 		if hwnd == 0 {
 			ready <- err
@@ -415,7 +415,7 @@ func newPanel() (*panel, error) {
 		v.instructions = v.control("EDIT", "", 0x211844)
 		sendMessage.Call(v.instructions, 0xd3, 3, v.px(15)|v.px(15)<<16) // EM_SETMARGINS
 		if v.setupButton == 0 || v.backButton == 0 || v.instructions == 0 || v.choices[2] == 0 {
-			ready <- fmt.Errorf("could not create Agent Key controls")
+			ready <- fmt.Errorf("could not create agent-key controls")
 			return
 		}
 		var bounds windows.Rect

@@ -1,4 +1,4 @@
-# Test Agent Key
+# Test agent-key
 
 ## Development tests
 
@@ -12,9 +12,22 @@ The Docker tests use Claude Code 2.1.238 and OpenCode 1.18.21 with a local model
 
 Run the Win32 tests on Windows with `go test -buildvcs=false ./cmd/agentkey`. They exercise window identity, duplicate titles, stale handles, and restoring a minimized window.
 
+## Firmware regression test on Linux
+
+Stop the desktop helper, plug in one flashed NeoKey and run the following after a cold boot. The LED changes rapidly during this test. Cover it if needed.
+
+```sh
+python3 scripts/test_neokey.py --connections 10 --cycles 2
+python3 scripts/test_neokey.py --stress 3000
+```
+
+Each connection requires the full handshake and each cycle checks all six named states and five RGB effects. The stress run uses dim RGB values, checks heartbeat expiry, reconnects with a fragmented hello after an oversized line, then maintains the connection for five heartbeats. Restart the helper afterward and confirm `agentkey doctor` still reports **Connected** after five seconds. Unplug for five seconds and reconnect without reset. The helper should reconnect automatically.
+
+Keep the lighting code in `key_lights.py` so the SAMD21 compiles smaller modules separately. Combining everything into `code.py` caused a startup `MemoryError` on the pinned runtime even when USB storage worked and the files matched. The desktop simulation cannot catch this. Run the physical test after firmware changes.
+
 ## ARM64 and hardware check
 
-1. Start with one Adafruit NeoKey Trinkey M0. In the release folder, run `.\flash-neokey.ps1` and accept the reconnect test. It checks the USB runtime, CircuitPython version and both script hashes.
+1. Start with one Adafruit NeoKey Trinkey M0. In the release folder, run `.\flash-neokey.ps1` on Windows or `bash flash-neokey.sh` on Linux and accept the reconnect test. It checks the USB runtime, CircuitPython version and all three script files.
 2. Follow the [quick start](QUICKSTART.md). Check that `doctor` reports a connected COM port. Unplug and reconnect while an alert is pending, then confirm the amber state returns.
 3. Start two agent sessions in different windows. Leave a permission prompt open in each. Touch the pad and check both sessions are listed. Press twice to cycle between the linked windows. Answering one prompt should leave the other alert active.
 4. Resolve the second request. Check the blue completion pulse, then send a new prompt and check for solid blue while the agent works.
@@ -22,4 +35,4 @@ Run the Win32 tests on Windows with `go test -buildvcs=false ./cmd/agentkey`. Th
 
 ## Repeatable WSL prompt
 
-Install the Agent Key adapter for your WSL distro on Windows. Extract `agent-key-wsl-test.zip` in WSL, then run `python3 wsl_demo.py` with OpenCode 1.18.21. This starts a throwaway project and a local model. Type `test the key`, leave the permission prompt open and check `agentkey.exe doctor` on Windows. Run once with **Allow once** and again with **Reject**. The approved test should execute exactly once and the denied test should leave no output file.
+Install the agent-key adapter for your WSL distro on Windows. Extract `agent-key-wsl-test.zip` in WSL, then run `python3 wsl_demo.py` with OpenCode 1.18.21. This starts a throwaway project and a local model. Type `test the key`, leave the permission prompt open and check `agentkey.exe doctor` on Windows. Run once with **Allow once** and again with **Reject**. The approved test should execute exactly once and the denied test should leave no output file.

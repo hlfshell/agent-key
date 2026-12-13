@@ -1,4 +1,4 @@
-// Agent Key adapter for OpenCode 1.x.
+// agent-key adapter for OpenCode 1.x.
 import { spawn } from "node:child_process"
 
 const executable = __EXECUTABLE__

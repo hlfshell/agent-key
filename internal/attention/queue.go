@@ -64,7 +64,7 @@ func (q *Queue) Apply(e Event, now time.Time) {
 		if !e.At.After(q.ended[k.session]) {
 			return
 		}
-		if _, seen := q.closed[k]; seen && e.Request != "" {
+		if _, seen := q.closed[k]; seen && e.Request != "" && (e.Agent != "codex" || !e.At.After(q.closed[k])) {
 			return
 		}
 		if e.Agent == "claude" {
@@ -96,7 +96,7 @@ func (q *Queue) Apply(e Event, now time.Time) {
 		q.alerts = append(q.alerts, e)
 		q.track(k.session, e)
 	case "reply", "resume", "finish", "disconnect":
-		if e.Kind == "resume" && e.Agent != "claude" {
+		if e.Kind == "resume" && e.Agent != "claude" && e.Agent != "codex" {
 			return
 		}
 		if e.Agent == "claude" && e.At.After(q.activity[k.session]) {

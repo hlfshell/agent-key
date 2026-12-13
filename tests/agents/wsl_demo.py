@@ -13,7 +13,7 @@ from model import local_model
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--opencode", default="opencode", help="OpenCode 1.18.21 executable")
-    parser.add_argument("--plugin", type=Path, help="path printed by the Agent Key WSL installer, in Linux form")
+    parser.add_argument("--plugin", type=Path, help="path printed by the agent-key WSL installer, in Linux form")
     args = parser.parse_args()
     executable = shutil.which(args.opencode)
     if not executable:
@@ -25,7 +25,7 @@ def main():
     installed_config = Path(os.environ.get("OPENCODE_CONFIG_DIR") or config_home / "opencode")
     plugin = args.plugin or installed_config / "plugins" / "agent-key.js"
     if not plugin.is_file():
-        parser.error(f"{plugin} is missing. Run Agent Key install in Windows and select this WSL distro.")
+        parser.error(f"{plugin} is missing. Run agent-key install in Windows and select this WSL distro.")
 
     with tempfile.TemporaryDirectory(prefix="agent-key-wsl-") as scratch, local_model() as model:
         root = Path(scratch)
@@ -39,9 +39,9 @@ def main():
             "permission": {"bash": "ask"},
             "provider": {"local": {
                 "npm": "@ai-sdk/anthropic",
-                "name": "Agent Key local test",
+                "name": "agent-key local test",
                 "options": {"baseURL": f"http://127.0.0.1:{model.server_port}/v1", "apiKey": "fixture"},
-                "models": {"test": {"name": "Agent Key test", "limit": {"context": 100000, "output": 1000}}},
+                "models": {"test": {"name": "agent-key test", "limit": {"context": 100000, "output": 1000}}},
             }},
         }), encoding="utf-8")
         env = {key: value for key, value in os.environ.items() if not key.startswith("OPENCODE_")}

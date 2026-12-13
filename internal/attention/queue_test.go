@@ -51,11 +51,11 @@ func TestSelectionAndResolutionAcrossEnvironments(t *testing.T) {
 	q.Apply(a, now)
 	q.Apply(b, now)
 	state, rows := q.Dashboard()
-	first, ok := NextSession(state, rows, [3]string{})
+	first, ok := NextSession(rows, "priority", [3]string{})
 	if !ok || first.Env != "WSL/Ubuntu" || first.Project() != "robot" {
 		t.Fatal(first)
 	}
-	next, _ := NextSession(state, rows, first.Key())
+	next, _ := NextSession(rows, "priority", first.Key())
 	if next.Env != a.Env || next.Project() != first.Project() {
 		t.Fatal(next)
 	}
@@ -74,7 +74,7 @@ func TestSelectionAndResolutionAcrossEnvironments(t *testing.T) {
 	c.Kind = "finish"
 	q.Apply(c, now)
 	state, rows = q.Dashboard()
-	last, _ := NextSession(state, rows, [3]string{})
+	last, _ := NextSession(rows, "priority", [3]string{})
 	if q.Pending() != 1 || state != Waiting || last.Env != a.Env {
 		t.Fatal("cleared the other environment", last)
 	}
@@ -204,9 +204,9 @@ func TestConsoleFollowsSelectedSession(t *testing.T) {
 	other := e
 	other.Env = "WSL/Ubuntu"
 	q.Apply(other, now)
-	state, rows := q.Dashboard()
-	b, _ := NextSession(state, rows, [3]string{})
-	a, _ := NextSession(state, rows, b.Key())
+	_, rows := q.Dashboard()
+	b, _ := NextSession(rows, "priority", [3]string{})
+	a, _ := NextSession(rows, "priority", b.Key())
 	if a.Kind != "ask" || a.Console != console {
 		t.Fatalf("lost upgraded alert's console: %+v", a)
 	}

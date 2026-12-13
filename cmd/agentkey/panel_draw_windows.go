@@ -141,7 +141,7 @@ func (v *panelView) draw(dc uintptr) {
 	write := func(x, y, w, h int, font uintptr, color uint32, label string) {
 		textLine(dc, v.rect(x, y, w, h), font, color, label, false)
 	}
-	write(30, 20, v.width-166, 48, v.fonts.title, ink, "Agent Key")
+	write(30, 20, v.width-166, 48, v.fonts.title, ink, "agent-key")
 	if v.inSetup {
 		write(31, 67, v.width-62, 25, v.fonts.body, muted, "Connect your coding tools")
 		rounded(dc, v.rect(22, 154, v.width-44, v.height-176), v.px(18), surface)
