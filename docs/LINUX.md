@@ -33,7 +33,7 @@ The dashboard uses the title supplied by the harness or Codex's local session in
 
 Open **Settings → Lights**. Choose a state, adjust RGB, effect, cycle time and brightness, then use **Flash on key** to preview or **Save** to keep the settings. **Device → LED calibration** adjusts gamma and individual red, green and blue channel gains. Settings are saved in `~/.config/agent-key/lights.json` by default. The board has its own defaults, and the helper applies your preferences when it connects to current firmware.
 
-By default a press cycles through permission requests, questions, then sessions ready for another task. If there is no eligible session, it opens the dashboard. Touch always opens the dashboard. Press behavior can also be changed in the Lights settings.
+By default, solid red and solid blue cycle through all connected sessions. Blinking amber cycles through permissions, questions, then sessions ready for another task. Pulsing blue cycles through finished sessions. A press opens the dashboard when there is no eligible session or the selected session has no linked window. Touch always opens the dashboard. You can change press behavior under **Settings → Lights**. Old settings that used the previous **Cycle through permissions, questions, then ready sessions** default for idle or working now use **Cycle through connected sessions** for those states.
 
 The helper opens a browser if GTK cannot start. To pick browser mode explicitly, start the helper with `AGENT_KEY_BROWSER=1 agentkey serve`.
 

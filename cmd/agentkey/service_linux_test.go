@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +11,80 @@ import (
 	"time"
 
 	"agentkey/internal/attention"
+	"agentkey/internal/lights"
 )
+
+func TestLinuxCyclesConnectedSessionsWhileIdleOrWorking(t *testing.T) {
+	s := &linuxService{
+		lights: lightPreferences{config: lights.Defaults()},
+		last:   make(map[string][3]string),
+	}
+	now := time.Now()
+	first := attention.Event{Agent: "claude", Env: "Linux", Session: "first", Kind: "connect", At: now}
+	second := attention.Event{Agent: "codex", Env: "Linux", Session: "second", Kind: "connect", At: now}
+	s.queue.Apply(first, now)
+	s.queue.Apply(second, now)
+	for _, wantState := range []attention.State{attention.Idle, attention.Working} {
+		state, rows := s.queue.Dashboard()
+		if state != wantState {
+			t.Fatalf("got %s, want %s", state, wantState)
+		}
+		clear(s.last)
+		for _, wantID := range []string{"first", "second", "first"} {
+			row, action, ok := s.next(state, rows)
+			if !ok || row.Session != wantID {
+				t.Fatalf("%s selected %q, want %q", state, row.Session, wantID)
+			}
+			s.last[action] = row.Key()
+		}
+		first.Kind = "resume"
+		s.queue.Apply(first, now)
+	}
+}
+
+func TestLinuxLoadsUpdatedPressDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	path := filepath.Join(dir, "agent-key", "lights.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := lights.Defaults()
+	idle := config.States[attention.Idle]
+	idle.Press, idle.RGB = "priority", "#123456"
+	config.States[attention.Idle] = idle
+	working := config.States[attention.Working]
+	working.Press = "dashboard"
+	config.States[attention.Working] = working
+
+	for _, tc := range []struct {
+		name string
+		data any
+		idle string
+	}{
+		{"old config", config, "all"},
+		{"new config with explicit priority", savedLights{Config: config, PressDefaultsVersion: 1}, "priority"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			prefs, err := loadLightPreferences()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantIdle := idle
+			wantIdle.Press = tc.idle
+			if prefs.config.States[attention.Idle] != wantIdle || prefs.config.States[attention.Working] != working {
+				t.Fatalf("unexpected press settings: %+v", prefs.config.States)
+			}
+		})
+	}
+}
 
 func TestLinuxDemoInputsReachTheHelper(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

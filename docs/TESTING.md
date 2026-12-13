@@ -29,7 +29,7 @@ Keep the lighting code in `key_lights.py` so the SAMD21 compiles smaller modules
 
 1. Start with one Adafruit NeoKey Trinkey M0. In the release folder, run `.\flash-neokey.ps1` on Windows or `bash flash-neokey.sh` on Linux and accept the reconnect test. It checks the USB runtime, CircuitPython version and all three script files.
 2. Follow the [quick start](QUICKSTART.md). Check that `doctor` reports a connected COM port. Unplug and reconnect while an alert is pending, then confirm the amber state returns.
-3. Start two agent sessions in different windows. Leave a permission prompt open in each. Touch the pad and check both sessions are listed. Press twice to cycle between the linked windows. Answering one prompt should leave the other alert active.
+3. Start two agent sessions in separate windows and link both from the dashboard. While they are idle and the light is solid red, press three times to verify that focus moves from the first window to the second and back. Start work without a permission prompt and repeat while the light is solid blue. Then leave a permission prompt open in each agent and repeat while the light blinks amber. Answering one prompt should leave the other alert active.
 4. Resolve the second request. Check the blue completion pulse, then send a new prompt and check for solid blue while the agent works.
 5. Close the sessions, check for blinking red, and press to open the dashboard.
 

@@ -27,8 +27,8 @@ type Config struct {
 func Defaults() Config {
 	return Config{Gamma: 2.6, Gain: [3]float64{1, 1, 1}, States: map[attention.State]Style{
 		attention.Disconnected: {"#E5484D", "blink", 2200, 60, "dashboard"},
-		attention.Idle:         {"#E5484D", "solid", 2200, 45, "priority"},
-		attention.Working:      {"#3E63DD", "solid", 2200, 70, "priority"},
+		attention.Idle:         {"#E5484D", "solid", 2200, 45, "all"},
+		attention.Working:      {"#3E63DD", "solid", 2200, 70, "all"},
 		attention.Waiting:      {"#F5A524", "blink", 1600, 100, "priority"},
 		attention.Finished:     {"#3E63DD", "pulse", 3000, 85, "priority"},
 	}}

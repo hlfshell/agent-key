@@ -60,13 +60,13 @@ On **Windows**, touch the pad or run `.\agentkey.exe show` to reopen the dashboa
 
 ## What the key does
 
-These are the default actions. The switch targets a window, so sessions in separate windows are easier to cycle through than tabs in the same terminal.
+These are the default actions. Each press advances one session and wraps after the last. Link each session to a separate window to see the focus change. If the selected session has no linked window, the dashboard opens so you can choose one.
 
 | Light | State | Pressing the switch |
 |---|---|---|
 | Slow blinking red | No sessions connected | Opens the dashboard |
-| Solid red | Sessions idle | Opens the dashboard |
-| Solid blue | Sessions working | Opens the dashboard |
+| Solid red | Sessions idle | Cycles through connected sessions |
+| Solid blue | Sessions working | Cycles through connected sessions |
 | Slow blinking amber | A question or permission is waiting | Cycles through permissions, questions, then ready sessions |
 | Slowly pulsing blue | A session is ready for another task | Cycles through finished sessions |
 

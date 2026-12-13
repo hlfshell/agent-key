@@ -24,6 +24,11 @@ type lightPreferences struct {
 	dnd     bool
 }
 
+type savedLights struct {
+	lights.Config
+	PressDefaultsVersion int `json:"press_defaults_version"`
+}
+
 func loadLightPreferences() (lightPreferences, error) {
 	prefs := lightPreferences{config: lights.Defaults()}
 	dir, err := os.UserConfigDir()
@@ -38,14 +43,25 @@ func loadLightPreferences() (lightPreferences, error) {
 	if err != nil {
 		return prefs, err
 	}
-	var saved lights.Config
+	var saved savedLights
 	if err = json.Unmarshal(data, &saved); err != nil {
 		return prefs, err
 	}
 	if err = saved.Validate(); err != nil {
 		return prefs, err
 	}
-	prefs.config = saved
+	if saved.PressDefaultsVersion == 0 {
+		// Older installs saved "priority" when the user only changed a color.
+		// Preserve other button choices and all lighting preferences.
+		for _, state := range []attention.State{attention.Idle, attention.Working} {
+			style := saved.States[state]
+			if style.Press == "priority" {
+				style.Press = prefs.config.States[state].Press
+				saved.States[state] = style
+			}
+		}
+	}
+	prefs.config = saved.Config
 	return prefs, nil
 }
 
@@ -98,7 +114,7 @@ func (s *linuxService) handleLights(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "No settings directory available", http.StatusInternalServerError)
 			return
 		}
-		data, _ := json.MarshalIndent(input.Config, "", "  ")
+		data, _ := json.MarshalIndent(savedLights{Config: input.Config, PressDefaultsVersion: 1}, "", "  ")
 		if err := setup.AtomicWrite(s.lights.path, append(data, '\n')); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -13,8 +13,8 @@ agent-key shows which agent sessions are idle, working, waiting for you, or read
 | Light | Meaning | Mechanical switch |
 |---|---|---|
 | Slow blinking red | No sessions connected | Open agent-key. |
-| Solid red | Connected sessions are idle | Open the dashboard. |
-| Solid blue | Sessions are working | Open the dashboard. |
+| Solid red | Connected sessions are idle | Cycle through connected sessions. |
+| Solid blue | Sessions are working | Cycle through connected sessions. |
 | Slow blinking amber | Permissions or questions are waiting | Cycle through permissions, questions, then ready sessions. |
 | Slowly pulsing blue | A session has finished and there are no alerts | Cycle through finished sessions. |
 
