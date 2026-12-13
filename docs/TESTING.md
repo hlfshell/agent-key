@@ -36,3 +36,7 @@ Keep the lighting code in `key_lights.py` so the SAMD21 compiles smaller modules
 ## Repeatable WSL prompt
 
 Install the agent-key adapter for your WSL distro on Windows. Extract `agent-key-wsl-test.zip` in WSL, then run `python3 wsl_demo.py` with OpenCode 1.18.21. This starts a throwaway project and a local model. Type `test the key`, leave the permission prompt open and check `agentkey.exe doctor` on Windows. Run once with **Allow once** and again with **Reject**. The approved test should execute exactly once and the denied test should leave no output file.
+
+## Windows virtual desktop check
+
+On Windows 11 24H2 or 25H2, link two sessions to terminal windows on different virtual desktops. Keep both sessions idle and press the key three times. Verify that each press switches to the linked desktop, focuses its terminal, and leaves the terminal on its original desktop. Repeat with one window minimized. On other Windows builds, an off-desktop link should show a message with the **Win+Tab** shortcut.

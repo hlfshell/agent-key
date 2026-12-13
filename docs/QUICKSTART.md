@@ -20,7 +20,7 @@ agent-key shows which agent sessions are idle, working, waiting for you, or read
 
 Each press tries to bring the selected existing window forward. The light continues reflecting the agent’s state until the agent reports a change. Answer requests in the agent. Touching the copper pad always opens agent-key for window assignment.
 
-Native consoles may link automatically. WSL and editor sessions usually need a manual link for each session. The switch targets the outer window, so in a window with several tabs or panes you may need to switch tabs or panes yourself. If Windows declines foreground activation, agent-key flashes the linked window’s taskbar button.
+Native consoles may link automatically. WSL and editor sessions usually need a manual link for each session. The switch targets the outer window, so in a window with several tabs or panes you may need to switch tabs or panes yourself. If Windows declines foreground activation, agent-key flashes the linked window’s taskbar button. On Windows 11 24H2 and 25H2, a press tries to switch directly to the linked window’s virtual desktop. If the switch is unavailable, the dashboard prompts you to use **Win+Tab**.
 
 ## Test the installation
 

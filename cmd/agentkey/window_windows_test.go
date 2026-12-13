@@ -49,6 +49,9 @@ func TestFocusSelectedWindow(t *testing.T) {
 	if v.target(session) != first {
 		t.Fatal("did not resolve the console owner")
 	}
+	if err := ensureWindowDesktop(first); err != nil {
+		t.Fatalf("same-desktop activation failed: %v", err)
+	}
 	showWindow.Call(first, 6) // SW_MINIMIZE
 	if !activateWindow(second) || !activateWindow(v.target(session)) {
 		t.Fatal("could not raise the selected window")
@@ -92,5 +95,14 @@ func TestFocusSelectedWindow(t *testing.T) {
 	showWindow.Call(second, 0)
 	if v.target(session) != 0 {
 		t.Fatal("hidden window remained a target")
+	}
+}
+
+func TestDesktopSwitchBuilds(t *testing.T) {
+	for _, build := range []uint32{19045, 22631, 26099, 26100, 26101, 26200, 26201, 28000} {
+		want := build == 26100 || build == 26200
+		if got := supportsDesktopSwitch(build); got != want {
+			t.Errorf("build %d: got %v, want %v", build, got, want)
+		}
 	}
 }

@@ -135,7 +135,11 @@ func (v *panelView) focus(s attention.Session) {
 	v.inSetup = false
 	v.hint = ""
 	target := v.target(s)
-	if target != 0 && activateWindow(target) {
+	var desktopErr error
+	if target != 0 {
+		desktopErr = ensureWindowDesktop(target)
+	}
+	if target != 0 && desktopErr == nil && activateWindow(target) {
 		if link, ok := v.links[s.Key()]; ok {
 			link.used = time.Now()
 			v.links[s.Key()] = link
@@ -145,6 +149,8 @@ func (v *panelView) focus(s attention.Session) {
 	}
 	if target == 0 {
 		v.hint = "Choose a window for " + s.Name() + "."
+	} else if desktopErr != nil {
+		v.hint = desktopErr.Error()
 	} else {
 		flashWindow(target)
 		v.hint = "Windows kept the current window active. Check the flashing taskbar button."
