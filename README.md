@@ -1,8 +1,5 @@
 # agent-key
 
-## Notice
-This project is largely ***vibe-coded*** with oversight to get it done in a short amount of time. Do what you will with this information.
-
 [This blog](https://hlfshell.ai/posts/a-very-click-xmas/) post discusses the project and the context of its rapid creation.
 
 `agent-key` uses the an [Adafruit Neo Trinkey](https://www.adafruit.com/product/5020) to act as a status light and window switcher for coding agents.agent-key runs on Linux and Windows (both base Windows and WSL) for both `amd64` and `arm64`. It tracks Claude Code, OpenCode, Codex, and any other harnesses that support hooks.
@@ -10,6 +7,10 @@ This project is largely ***vibe-coded*** with oversight to get it done in a shor
 `agent-key` consists of two parts - the CircuitPython code for the key itself, and a golang `agent-key` app for the associated OS to allow it to control window focus.
 
 ![agent-key on Linux with a connected NeoKey, a blue working light and a Codex session linked to its terminal](docs/images/agent-key-linux-dashboard.png)
+
+## Notice
+
+Per my [self imposed rules](https://www.hlfshell.ai/posts/ai-and-my-projects/) on how I believe this disclosure should go, I am notifying you, the user, that this project is largely **_vibe-coded_**. My oversight was the design and oversight, working through several renditions until I was happy with the output, and tested it across the target computers I intended these to work for. While it is not _blind_ adherence to whatever the AI wanted, it is in no way the careful oversight I usually aim to deliver. Do what you will with this information.
 
 ## Getting started
 
@@ -19,10 +20,10 @@ Download the [release ZIP](https://github.com/hlfshell/agent-key/releases) for y
 
 Plug in one **Adafruit NeoKey Trinkey M0**. Close any running agent-key helper or serial monitor. On Linux, make sure `udisksctl` and Python 3 are installed. From the extracted folder, run the flasher for your desktop.
 
-| Desktop | Flash command | Built-in agent setup |
-|---|---|---|
-| [Linux](docs/LINUX.md) | `bash flash-neokey.sh` | Codex, Claude Code, OpenCode |
-| [Windows and WSL](docs/QUICKSTART.md) | `.\flash-neokey.ps1` in Windows PowerShell | Claude Code, OpenCode |
+| Desktop                               | Flash command                              | Built-in agent setup         |
+| ------------------------------------- | ------------------------------------------ | ---------------------------- |
+| [Linux](docs/LINUX.md)                | `bash flash-neokey.sh`                     | Codex, Claude Code, OpenCode |
+| [Windows and WSL](docs/QUICKSTART.md) | `.\flash-neokey.ps1` in Windows PowerShell | Claude Code, OpenCode        |
 
 Confirm the flash and double-tap the tiny **RESET** button when prompted. Leave the key plugged in while it writes. Accept the verification test, then follow the prompts to unplug and reconnect **without pressing reset**. Look for **PASS** to confirm the key answered over USB and acknowledged LED commands. See the [firmware guide](docs/RESTORE.md) for upgrades and troubleshooting.
 
@@ -44,11 +45,11 @@ Choose **yes** during install to start agent-key at future sign-ins. Keep `serve
 
 Run these commands from a second terminal. On Windows, use PowerShell in the extracted folder.
 
-| Check | Linux | Windows |
-|---|---|---|
-| Look for **Connected** and a device port | `~/.local/bin/agentkey doctor` | `.\agentkey.exe doctor` |
-| Make the key blink amber | `~/.local/bin/agentkey demo` | `.\agentkey.exe demo` |
-| Clear the test alert | `~/.local/bin/agentkey demo clear` | `.\agentkey.exe demo clear` |
+| Check                                    | Linux                              | Windows                     |
+| ---------------------------------------- | ---------------------------------- | --------------------------- |
+| Look for **Connected** and a device port | `~/.local/bin/agentkey doctor`     | `.\agentkey.exe doctor`     |
+| Make the key blink amber                 | `~/.local/bin/agentkey demo`       | `.\agentkey.exe demo`       |
+| Clear the test alert                     | `~/.local/bin/agentkey demo clear` | `.\agentkey.exe demo clear` |
 
 Touch the copper pad to open the dashboard. Start a real session, find its title under **Sessions**, and click **Choose window** to link its terminal or editor. When a permission request appears, press the mechanical switch to bring that window forward. Answer in the agent. The key never approves a request for you.
 
@@ -62,13 +63,13 @@ On **Windows**, look for the agent-key icon in the taskbar notification area or 
 
 These are the default actions. Each press advances one session and wraps after the last. Link each session to a separate window to see the focus change. If the selected session has no linked window, the dashboard opens so you can choose one.
 
-| Light | State | Pressing the switch |
-|---|---|---|
-| Slow blinking red | No sessions connected | Opens the dashboard |
-| Solid red | Sessions idle | Cycles through connected sessions |
-| Solid blue | Sessions working | Cycles through connected sessions |
+| Light               | State                               | Pressing the switch                                        |
+| ------------------- | ----------------------------------- | ---------------------------------------------------------- |
+| Slow blinking red   | No sessions connected               | Opens the dashboard                                        |
+| Solid red           | Sessions idle                       | Cycles through connected sessions                          |
+| Solid blue          | Sessions working                    | Cycles through connected sessions                          |
 | Slow blinking amber | A question or permission is waiting | Cycles through permissions, questions, then ready sessions |
-| Slowly pulsing blue | A session is ready for another task | Cycles through finished sessions |
+| Slowly pulsing blue | A session is ready for another task | Cycles through finished sessions                           |
 
 Session details stay on the computer. The key receives lighting commands and sends button events over USB.
 
