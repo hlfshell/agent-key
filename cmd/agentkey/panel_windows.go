@@ -1,0 +1,448 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"agentkey/internal/attention"
+	"golang.org/x/sys/windows"
+)
+
+var user32 = windows.NewLazySystemDLL("user32.dll")
+var gdi32 = windows.NewLazySystemDLL("gdi32.dll")
+var postMessage = user32.NewProc("PostMessageW")
+var showWindow = user32.NewProc("ShowWindow")
+var createWindow = user32.NewProc("CreateWindowExW")
+var defWindowProc = user32.NewProc("DefWindowProcW")
+var moveWindow = user32.NewProc("MoveWindow")
+var sendMessage = user32.NewProc("SendMessageW")
+var invalidate = user32.NewProc("InvalidateRect")
+
+func wide(s string) *uint16 { return windows.StringToUTF16Ptr(s) }
+
+type windowClass struct {
+	Style                              uint32
+	Proc                               uintptr
+	ClassExtra, WindowExtra            int32
+	Instance, Icon, Cursor, Background uintptr
+	Menu, Name                         *uint16
+}
+type message struct {
+	Window         uintptr
+	ID             uint32
+	WParam, LParam uintptr
+	Time           uint32
+	X, Y           int32
+	Private        uint32
+}
+
+type dashboard struct {
+	state attention.State
+	rows  []attention.Session
+	board string
+}
+type linkedWindow struct {
+	ref  attention.WindowRef
+	used time.Time
+}
+
+type panel struct {
+	window   uintptr
+	mu       sync.Mutex
+	model    dashboard
+	requests []attention.Session
+}
+
+const (
+	refreshPanel = 0x8001
+	showPanel    = 0x8002
+	focusSession = 0x8003
+)
+
+func (p *panel) update(state attention.State, rows []attention.Session, board string) {
+	p.mu.Lock()
+	p.model = dashboard{state, rows, board}
+	p.mu.Unlock()
+	postMessage.Call(p.window, refreshPanel, 0, 0)
+}
+
+func (p *panel) open() { postMessage.Call(p.window, showPanel, 0, 0) }
+
+func (p *panel) focus(session attention.Session) {
+	p.mu.Lock()
+	p.requests = append(p.requests, session)
+	p.mu.Unlock()
+	postMessage.Call(p.window, focusSession, 0, 0)
+}
+
+func (p *panel) takeFocus() (attention.Session, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.requests) == 0 {
+		return attention.Session{}, false
+	}
+	s := p.requests[0]
+	p.requests = p.requests[1:]
+	return s, true
+}
+
+type panelView struct {
+	hwnd, instance                        uintptr
+	setupButton, backButton, instructions uintptr
+	choices                               [3]uintptr
+	linkButtons                           []uintptr
+	links                                 map[[3]string]linkedWindow
+	model                                 dashboard
+	selected                              [3]string
+	hint                                  string
+	page                                  int
+	inSetup                               bool
+	offset, width, height                 int
+	scale                                 uint32
+	fonts                                 panelFonts
+}
+
+const rowStart = 230
+const rowHeight = 90
+
+func (v *panelView) px(n int) uintptr { return uintptr(n * int(v.scale) / 96) }
+
+func (v *panelView) target(s attention.Session) uintptr {
+	if link, ok := v.links[s.Key()]; ok {
+		if hwnd := liveWindow(link.ref); time.Since(link.used) <= 4*time.Hour && hwnd != 0 && windows.IsWindowVisible(windows.HWND(hwnd)) {
+			return hwnd
+		}
+		delete(v.links, s.Key())
+	}
+	if s.Console != nil {
+		return terminalWindow(liveWindow(*s.Console))
+	}
+	return 0
+}
+
+func (v *panelView) show() {
+	showWindow.Call(v.hwnd, 9)
+	user32.NewProc("SetForegroundWindow").Call(v.hwnd)
+}
+
+func (v *panelView) focus(s attention.Session) {
+	v.selected = s.Key()
+	v.inSetup = false
+	v.hint = ""
+	target := v.target(s)
+	if target != 0 && activateWindow(target) {
+		if link, ok := v.links[s.Key()]; ok {
+			link.used = time.Now()
+			v.links[s.Key()] = link
+		}
+		v.layout()
+		return
+	}
+	if target == 0 {
+		v.hint = "Choose a window for " + s.Name() + "."
+	} else {
+		flashWindow(target)
+		v.hint = "Windows kept the current window active. Check the flashing taskbar button."
+	}
+	for i, row := range v.model.rows {
+		if row.Key() == v.selected && (i < v.offset || i >= v.offset+v.visibleRows()) {
+			v.offset = i
+			break
+		}
+	}
+	v.layout()
+	v.show()
+}
+
+func (v *panelView) visibleRows() int {
+	return max(1, (v.height-rowStart-12)/rowHeight)
+}
+
+func (v *panelView) scroll(n int) {
+	if v.inSetup {
+		return
+	}
+	v.offset = min(max(0, n), max(0, len(v.model.rows)-v.visibleRows()))
+	v.layout()
+}
+
+func (v *panelView) control(class, label string, style uintptr) uintptr {
+	child, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(wide(class))),
+		uintptr(unsafe.Pointer(wide(label))), 0x40000000|style, 0, 0, 0, 0, v.hwnd, 0, v.instance, 0)
+	sendMessage.Call(child, 0x30, v.fonts.body, 1)
+	return child
+}
+
+func (v *panelView) position(hwnd uintptr, visible bool, x, y, w, h int) {
+	if !visible {
+		showWindow.Call(hwnd, 0)
+		return
+	}
+	moveWindow.Call(hwnd, v.px(x), v.px(y), v.px(max(1, w)), v.px(max(1, h)), 1)
+	showWindow.Call(hwnd, 5)
+}
+
+type scrollInfo struct {
+	size, mask      uint32
+	min, max        int32
+	page            uint32
+	position, track int32
+}
+
+func (v *panelView) layout() {
+	if v.setupButton == 0 || v.width <= 0 || v.height <= 0 {
+		return
+	}
+	count := v.visibleRows()
+	v.offset = min(v.offset, max(0, len(v.model.rows)-count))
+	v.position(v.setupButton, !v.inSetup, v.width-121, 27, 91, 36)
+	v.position(v.backButton, v.inSetup, v.width-121, 27, 91, 36)
+	for i, button := range v.choices {
+		w := (v.width - 76) / 3
+		v.position(button, v.inSetup, 30+i*(w+8), 102, w, 40)
+	}
+	v.position(v.instructions, v.inSetup, 30, 168, v.width-60, v.height-198)
+	for len(v.linkButtons) < min(count, len(v.model.rows)) {
+		button := v.control("BUTTON", "Choose window", 0x1000b)
+		if button == 0 {
+			break
+		}
+		v.linkButtons = append(v.linkButtons, button)
+	}
+	for i, button := range v.linkButtons {
+		index := v.offset + i
+		show := !v.inSetup && i < count && index < len(v.model.rows)
+		if show {
+			label := "Choose window"
+			if v.target(v.model.rows[index]) != 0 {
+				label = "Change window"
+			}
+			user32.NewProc("SetWindowTextW").Call(button, uintptr(unsafe.Pointer(wide(label))))
+		}
+		v.position(button, show, v.width-173, rowStart+i*rowHeight+18, 124, 34)
+	}
+	n := len(v.model.rows)
+	if v.inSetup {
+		n = 0
+	}
+	info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 7, max: int32(max(0, n-1)),
+		page: uint32(count), position: int32(v.offset)}
+	user32.NewProc("SetScrollInfo").Call(v.hwnd, 1, uintptr(unsafe.Pointer(&info)), 1)
+	invalidate.Call(v.hwnd, 0, 0)
+}
+
+func (v *panelView) click(button uintptr) {
+	switch button {
+	case v.setupButton:
+		v.inSetup = true
+		v.setup(0)
+	case v.backButton:
+		v.inSetup = false
+		v.layout()
+	default:
+		for i, choice := range v.choices {
+			if button == choice {
+				v.setup(i)
+				return
+			}
+		}
+		for i, link := range v.linkButtons {
+			if button != link || v.inSetup || v.offset+i >= len(v.model.rows) {
+				continue
+			}
+			s := v.model.rows[v.offset+i]
+			if ref, ok := chooseWindow(v.hwnd, button); ok && liveWindow(ref) != 0 {
+				for _, row := range v.model.rows {
+					if row.Key() == s.Key() {
+						v.links[s.Key()] = linkedWindow{ref, time.Now()}
+						v.selected, v.hint = s.Key(), ""
+						break
+					}
+				}
+				v.layout()
+			}
+			return
+		}
+	}
+}
+
+var setupDetails = []string{
+	"Connect Claude Code\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted Agent Key folder. Select claude and choose Windows or your WSL distro.\n\n2. Restart Claude Code and send a prompt. Allow Claude Code's normal permission prompt to appear. A waiting session shows up here.\n\n3. If the session has no window yet, choose its terminal beside the session title.",
+	"Connect OpenCode\n\n1. In PowerShell, run .\\agentkey.exe install from the extracted Agent Key folder. Select opencode and choose Windows or your WSL distro.\n\n2. Restart OpenCode. Start a fresh session and ask it to run a command requiring approval. OpenCode 1.18.21 was used for this integration.\n\n3. Choose the hosting terminal beside the session title when a window has not been detected automatically.",
+	"Connect another harness\n\nPublish one JSON event on stdin to the installed agentkey.exe. Use a stable lowercase harness name and session ID.\n\nPowerShell example\n'{\"session_id\":\"sample\",\"title\":\"Review build\",\"kind\":\"connect\"}' | & \"$env:LOCALAPPDATA\\AgentKey\\agentkey.exe\" event my-harness Windows\n\nSend connect, resume, finish, and disconnect for the session lifecycle. Use update for title changes. Send ask and reply with the same request_id for an approval or question. Optional fields include cwd, title and tool.\n\nIn WSL, invoke the same installed Windows executable through interop and use WSL/<distro> as the environment. Use Choose window to link the terminal.",
+}
+
+func (v *panelView) setup(page int) {
+	v.page = page
+	user32.NewProc("SetWindowTextW").Call(v.instructions, uintptr(unsafe.Pointer(wide(strings.ReplaceAll(setupDetails[page], "\n", "\r\n")))))
+	v.layout()
+}
+
+func newPanel() (*panel, error) {
+	p := new(panel)
+	ready := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		user32.NewProc("SetProcessDPIAware").Call()
+		v := panelView{links: make(map[[3]string]linkedWindow), scale: 96}
+		callback := syscall.NewCallback(func(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
+			switch msg {
+			case 0x10: // WM_CLOSE
+				showWindow.Call(hwnd, 0)
+				return 0
+			case 0x14: // WM_ERASEBKGND
+				return 1
+			case 0x24: // WM_GETMINMAXINFO
+				info := (*[5][2]int32)(unsafe.Pointer(l))
+				info[3] = [2]int32{int32(v.px(540)), int32(v.px(515))}
+			case 5: // WM_SIZE
+				if w != 1 {
+					v.width, v.height = int(l&0xffff)*96/int(v.scale), int(l>>16&0xffff)*96/int(v.scale)
+					v.layout()
+				}
+				return 0
+			case 0x0f: // WM_PAINT
+				if v.hwnd != 0 {
+					v.paint()
+					return 0
+				}
+			case 0x2b: // WM_DRAWITEM
+				v.drawButton((*drawItem)(unsafe.Pointer(l)))
+				return 1
+			case 0x138: // WM_CTLCOLORSTATIC, including our read-only instructions
+				if l == v.instructions && v.instructions != 0 {
+					setTextColor.Call(w, winColor(ink))
+					gdi32.NewProc("SetBkColor").Call(w, winColor(surface))
+					brush, _, _ := gdi32.NewProc("GetStockObject").Call(0) // WHITE_BRUSH
+					return brush
+				}
+			case 0x111: // WM_COMMAND
+				if w>>16 == 0 && l != 0 {
+					v.click(l)
+				}
+				return 0
+			case 0x20a: // WM_MOUSEWHEEL
+				v.scroll(v.offset - int(int16(w>>16))/120)
+				return 0
+			case 0x115: // WM_VSCROLL
+				switch w & 0xffff {
+				case 0:
+					v.scroll(v.offset - 1)
+				case 1:
+					v.scroll(v.offset + 1)
+				case 2:
+					v.scroll(v.offset - v.visibleRows())
+				case 3:
+					v.scroll(v.offset + v.visibleRows())
+				case 4, 5:
+					info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 0x10}
+					user32.NewProc("GetScrollInfo").Call(hwnd, 1, uintptr(unsafe.Pointer(&info)))
+					v.scroll(int(info.track))
+				case 6:
+					v.scroll(0)
+				case 7:
+					v.scroll(len(v.model.rows))
+				}
+				return 0
+			case 0x113: // WM_TIMER
+				if !v.inSetup && (v.model.state == attention.Disconnected || v.model.state == attention.Waiting || v.model.state == attention.Finished) {
+					rect := v.rect(31, 94, 115, 180)
+					invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rect)), 0)
+				}
+				return 0
+			case refreshPanel:
+				p.mu.Lock()
+				v.model = p.model
+				p.mu.Unlock()
+				for key, link := range v.links {
+					if time.Since(link.used) > 4*time.Hour || liveWindow(link.ref) == 0 {
+						delete(v.links, key)
+					}
+				}
+				v.layout()
+				return 0
+			case showPanel:
+				v.inSetup, v.hint = false, ""
+				v.layout()
+				v.show()
+				return 0
+			case focusSession:
+				if s, ok := p.takeFocus(); ok {
+					v.focus(s)
+				}
+				return 0
+			}
+			ret, _, _ := defWindowProc.Call(hwnd, uintptr(msg), w, l)
+			return ret
+		})
+		var instance windows.Handle
+		if err := windows.GetModuleHandleEx(2, nil, &instance); err != nil {
+			ready <- err
+			return
+		}
+		v.instance = uintptr(instance)
+		if proc := user32.NewProc("GetDpiForSystem"); proc.Find() == nil {
+			if dpi, _, _ := proc.Call(); dpi > 0 {
+				v.scale = uint32(dpi)
+			}
+		}
+		cursor, _, _ := user32.NewProc("LoadCursorW").Call(0, 32512)
+		class := windowClass{Proc: callback, Instance: v.instance, Cursor: cursor, Name: wide("AgentKeyDashboard")}
+		atom, _, err := user32.NewProc("RegisterClassW").Call(uintptr(unsafe.Pointer(&class)))
+		if atom == 0 {
+			ready <- err
+			return
+		}
+		hwnd, _, err := createWindow.Call(0, uintptr(atom), uintptr(unsafe.Pointer(wide("Agent Key"))),
+			0x00ef0000, 0x80000000, 0x80000000, v.px(760), v.px(658), 0, 0, v.instance, 0)
+		if hwnd == 0 {
+			ready <- err
+			return
+		}
+		v.hwnd = hwnd
+		v.fonts = v.makeFonts()
+		v.setupButton = v.control("BUTTON", "Setup", 0x1000b)
+		v.backButton = v.control("BUTTON", "Back", 0x1000b)
+		for i, title := range []string{"Claude Code", "OpenCode", "Other harness"} {
+			v.choices[i] = v.control("BUTTON", title, 0x1000b)
+		}
+		v.instructions = v.control("EDIT", "", 0x211844)
+		sendMessage.Call(v.instructions, 0xd3, 3, v.px(15)|v.px(15)<<16) // EM_SETMARGINS
+		if v.setupButton == 0 || v.backButton == 0 || v.instructions == 0 || v.choices[2] == 0 {
+			ready <- fmt.Errorf("could not create Agent Key controls")
+			return
+		}
+		var bounds windows.Rect
+		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&bounds)))
+		v.width, v.height = int(bounds.Right)*96/int(v.scale), int(bounds.Bottom)*96/int(v.scale)
+		v.layout()
+		user32.NewProc("SetTimer").Call(hwnd, 1, 120, 0)
+		p.window = hwnd
+		ready <- nil
+		get := user32.NewProc("GetMessageW")
+		translate := user32.NewProc("TranslateMessage")
+		dispatch := user32.NewProc("DispatchMessageW")
+		dialogKey := user32.NewProc("IsDialogMessageW")
+		var m message
+		for {
+			result, _, _ := get.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+			if int32(result) <= 0 {
+				return
+			}
+			if m.ID >= 0x100 && m.ID <= 0x109 {
+				if handled, _, _ := dialogKey.Call(hwnd, uintptr(unsafe.Pointer(&m))); handled != 0 {
+					continue
+				}
+			}
+			translate.Call(uintptr(unsafe.Pointer(&m)))
+			dispatch.Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}()
+	return p, <-ready
+}

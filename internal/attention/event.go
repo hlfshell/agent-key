@@ -1,0 +1,115 @@
+// Package attention models only the metadata needed to identify a waiting session.
+package attention
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"time"
+)
+
+// WindowRef identifies a window for the lifetime of its owning process.
+type WindowRef struct {
+	Handle  uint64
+	PID     uint32
+	Created uint64
+}
+
+type Event struct {
+	Agent   string
+	Env     string
+	Session string
+	Cwd     string
+	Title   string
+	Kind    string
+	Request string
+	Tool    string
+	At      time.Time
+	Console *WindowRef `json:",omitempty"`
+}
+
+// Decode discards prompts, tool inputs, results and notification text at ingress.
+func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
+	var fields struct {
+		Session      string `json:"session_id"`
+		Cwd          string `json:"cwd"`
+		Title        string `json:"title"`
+		Hook         string `json:"hook_event_name"`
+		Notification string `json:"notification_type"`
+		Tool         string `json:"tool_name"`
+		ToolID       string `json:"tool_use_id"`
+		Kind         string `json:"kind"`
+		Request      string `json:"request_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r, 8<<20)).Decode(&fields); err != nil {
+		return Event{}, err
+	}
+	e := Event{Agent: agent, Env: env, Session: fields.Session, Cwd: fields.Cwd, Title: fields.Title, At: now}
+	switch agent {
+	case "claude":
+		e.Tool, e.Request = fields.Tool, fields.ToolID
+		switch fields.Hook {
+		case "SessionStart":
+			e.Kind = "connect"
+		case "PreToolUse":
+			e.Kind = "prepare"
+			if e.Tool == "AskUserQuestion" {
+				e.Kind = "ask"
+			}
+		case "PermissionRequest":
+			e.Kind = "ask"
+		case "Notification":
+			if fields.Notification == "permission_prompt" {
+				e.Kind = "fallback"
+			}
+		case "PostToolUse", "PostToolUseFailure":
+			e.Kind = "reply"
+		case "UserPromptSubmit":
+			e.Kind = "resume"
+		case "Stop":
+			e.Kind = "finish"
+		case "SessionEnd":
+			e.Kind = "disconnect"
+		}
+	default:
+		e.Kind, e.Request, e.Tool = fields.Kind, fields.Request, fields.Tool
+	}
+	if !e.Valid() {
+		return Event{}, errors.New("unsupported or incomplete event")
+	}
+	return e, nil
+}
+
+func (e Event) Valid() bool {
+	if !validAgent(e.Agent) {
+		return false
+	}
+	if e.Session == "" || e.Env == "" || e.At.IsZero() || len(e.Env) > 512 || len(e.Session) > 1024 || len(e.Request) > 1024 || len(e.Tool) > 512 || len(e.Cwd) > 32768 || len(e.Title) > 1024 {
+		return false
+	}
+	if strings.ContainsAny(e.Session+e.Env+e.Request+e.Cwd+e.Tool+e.Title, "\x00\r\n") {
+		return false
+	}
+	switch e.Kind {
+	case "ask", "reply":
+		return e.Agent == "claude" || e.Request != ""
+	case "prepare", "fallback":
+		return e.Agent == "claude"
+	case "connect", "update", "resume", "finish", "disconnect":
+		return true
+	}
+	return false
+}
+
+func validAgent(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}

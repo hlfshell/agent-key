@@ -1,0 +1,4 @@
+{"session_id": "session-b", "request_id": "request-a", "kind": "ask", "cwd": "/example/robot-sim"}
+{"session_id": "session-b", "request_id": "request-a", "kind": "reply", "cwd": "/example/robot-sim"}
+{"session_id": "session-b", "kind": "finish", "cwd": "/example/robot-sim"}
+{"session_id": "session-b", "kind": "finish", "cwd": "/example/robot-sim"}

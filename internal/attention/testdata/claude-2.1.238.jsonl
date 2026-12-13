@@ -1,0 +1,16 @@
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "UserPromptSubmit"}
+{"session_id": "session-a", "tool_use_id": "tool-1", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PreToolUse"}
+{"session_id": "session-a", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PermissionRequest"}
+{"session_id": "session-a", "notification_type": "permission_prompt", "cwd": "/example/robot-sim", "hook_event_name": "Notification"}
+{"session_id": "session-a", "tool_use_id": "tool-1", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PostToolUse"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "Stop"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "UserPromptSubmit"}
+{"session_id": "session-a", "tool_use_id": "tool-2", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PreToolUse"}
+{"session_id": "session-a", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PermissionRequest"}
+{"session_id": "session-a", "tool_use_id": "tool-2", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PostToolUse"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "Stop"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "UserPromptSubmit"}
+{"session_id": "session-a", "tool_use_id": "tool-3", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PreToolUse"}
+{"session_id": "session-a", "tool_name": "Bash", "cwd": "/example/robot-sim", "hook_event_name": "PermissionRequest"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "Stop"}
+{"session_id": "session-a", "cwd": "/example/robot-sim", "hook_event_name": "SessionEnd"}

@@ -1,0 +1,14 @@
+# Built release files and the downloaded runtime
+/dist/
+/firmware/runtime/*.uf2
+
+# Local notes, tools, and generated files
+/.local/
+/.agents/
+/.aws/
+/.codex/
+__pycache__/
+*.py[cod]
+*.exe
+*.test
+.DS_Store

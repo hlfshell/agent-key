@@ -1,0 +1,17 @@
+**
+!go.mod
+!go.sum
+!internal/
+!internal/attention/
+!internal/attention/*.go
+!internal/device/
+!internal/device/*.go
+!internal/setup/
+!internal/setup/*.go
+!internal/setup/opencode.js
+!internal/setup/opencode_v1.js
+!tests/
+!tests/agents/
+!tests/agents/*.py
+!tests/agents/bridge/
+!tests/agents/bridge/*.go

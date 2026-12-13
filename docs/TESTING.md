@@ -1,0 +1,25 @@
+# Test Agent Key
+
+## Development tests
+
+```sh
+go test -buildvcs=false ./...
+python3 scripts/test_firmware.py
+./scripts/test_agents.sh
+```
+
+The Docker tests use Claude Code 2.1.238 and OpenCode 1.18.21 with a local model fixture. They hold real permission requests, verify the selected session and request, and check approval, denial, and a text-only turn. Once the images are built, the tests run without network access.
+
+Run the Win32 tests on Windows with `go test -buildvcs=false ./cmd/agentkey`. They exercise window identity, duplicate titles, stale handles, and restoring a minimized window.
+
+## ARM64 and hardware check
+
+1. Start with one Adafruit NeoKey Trinkey M0. In the release folder, run `.\flash-neokey.ps1` and accept the reconnect test. It checks the USB runtime, CircuitPython version and both script hashes.
+2. Follow the [quick start](QUICKSTART.md). Check that `doctor` reports a connected COM port. Unplug and reconnect while an alert is pending, then confirm the amber state returns.
+3. Start two agent sessions in different windows. Leave a permission prompt open in each. Touch the pad and check both sessions are listed. Press twice to cycle between the linked windows. Answering one prompt should leave the other alert active.
+4. Resolve the second request. Check the blue completion pulse, then send a new prompt and check for solid blue while the agent works.
+5. Close the sessions, check for blinking red, and press to open the dashboard.
+
+## Repeatable WSL prompt
+
+Install the Agent Key adapter for your WSL distro on Windows. Extract `agent-key-wsl-test.zip` in WSL, then run `python3 wsl_demo.py` with OpenCode 1.18.21. This starts a throwaway project and a local model. Type `test the key`, leave the permission prompt open and check `agentkey.exe doctor` on Windows. Run once with **Allow once** and again with **Reject**. The approved test should execute exactly once and the denied test should leave no output file.
