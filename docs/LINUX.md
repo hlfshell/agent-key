@@ -15,19 +15,17 @@ agent-key runs as your desktop user and opens its dashboard in a GTK desktop win
 2. Put the binary at a stable path. The installer records its absolute path in your agent hooks.
 
    ```sh
-   install -Dm755 agentkey "$HOME/.local/bin/agentkey"
-   "$HOME/.local/bin/agentkey" install codex
-   "$HOME/.local/bin/agentkey" serve
+   ./agentkey install codex
    ```
 
 3. In another terminal, restart Codex. Open **/hooks**, review and trust the agent-key hooks. Then start a fresh turn. If Codex pauses to request approval, the key should blink amber. Respond in Codex itself.
 4. Touch the copper pad or run `"$HOME/.local/bin/agentkey" show` to open the dashboard. Choose the existing terminal window next to the session. While a session is waiting on you or ready for another task, press the mechanical switch to focus its linked window.
 
-`install claude opencode` enables those adapters as well. Run the helper inside your graphical login so it can reach your compositor. Keep it running in a terminal during initial testing.
+`install claude opencode` enables those adapters as well. Run setup inside your graphical login so the helper can reach your compositor. The installer puts the executable in `~/.local/bin/agentkey` and starts it. Run the installer from each new release to replace the installed binary and restart the helper. Set `AGENT_KEY_INSTALL_DIR` to use a different absolute installation directory.
 
 ## Start at sign-in
 
-An interactive install asks whether agent-key should start at sign-in. Choosing **yes** creates a per-user XDG startup entry for the installed binary. The helper starts at the next graphical sign-in. A noninteractive install leaves the existing startup choice in place.
+An interactive install opens a GTK setup window when available. Claude Code, OpenCode, and start at sign-in are selected by default. Codex is available as an additional choice. Set `AGENT_KEY_TEXT_INSTALL=1` for terminal setup. Installation adds **agent-key** to the application menu so it can start the helper and open the dashboard. Choosing **yes** creates a per-user XDG startup entry for the installed binary. The helper starts at the next graphical sign-in. A noninteractive install leaves the existing startup choice in place.
 
 GNOME, KDE Plasma, and [Hyprland with UWSM](https://wiki.hypr.land/useful-utilities/uwsm/) can use the XDG entry. Without XDG autostart, the installer also tries to add a startup block to an editable default Hyprland config. For externally managed or custom Hyprland configurations, it prints the command to add to your own config. Use [Hyprland’s startup configuration](https://wiki.hypr.land/configuring/core/autostart/) for your version.
 

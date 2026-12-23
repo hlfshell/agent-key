@@ -142,3 +142,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ground);padding
   .hero-copy h2{margin:10px 0}
   #next{margin-top:12px}
 }
+
+.subagent-group{padding:0 16px 12px 32px}
+.subagent-group summary{color:var(--muted);cursor:pointer;padding:8px 3px}
+.subagent-group ul{border-left:2px solid var(--line);padding-left:10px}

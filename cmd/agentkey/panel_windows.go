@@ -106,7 +106,10 @@ type panelView struct {
 	hwnd, instance                        uintptr
 	setupButton, backButton, instructions uintptr
 	choices                               [3]uintptr
-	linkButtons                           []uintptr
+	linkButtons, groupButtons             []uintptr
+	visible                               []sessionGroupRow
+	expanded                              map[[3]string]bool
+	dismiss                               func([3]string)
 	links                                 map[[3]string]linkedWindow
 	model                                 dashboard
 	selected                              [3]string
@@ -131,7 +134,14 @@ func (v *panelView) target(s attention.Session) uintptr {
 		delete(v.links, s.Key())
 	}
 	if s.Console != nil {
-		return terminalWindow(liveWindow(*s.Console))
+		if hwnd := terminalWindow(liveWindow(*s.Console)); hwnd != 0 {
+			return hwnd
+		}
+	}
+	if s.Parent != "" {
+		if parent, ok := v.links[s.ParentKey()]; ok {
+			return liveWindow(parent.ref)
+		}
 	}
 	return 0
 }
@@ -155,7 +165,7 @@ func (v *panelView) focus(s attention.Session) {
 			link.used = time.Now()
 			v.links[s.Key()] = link
 		}
-		v.layout()
+		invalidate.Call(v.hwnd, 0, 0)
 		return
 	}
 	if target == 0 {
@@ -166,14 +176,34 @@ func (v *panelView) focus(s attention.Session) {
 		flashWindow(target)
 		v.hint = "Windows kept the current window active. Check the flashing taskbar button."
 	}
-	for i, row := range v.model.rows {
+	// Reveal a selected subagent when its window needs attention in the dashboard.
+	if v.expanded == nil {
+		v.expanded = make(map[[3]string]bool)
+	}
+	ancestors := map[[3]string]bool{s.Key(): true}
+	for parent := s.ParentKey(); parent[2] != "" && !ancestors[parent]; {
+		ancestors[parent] = true
+		v.expanded[parent] = true
+		var next [3]string
+		for _, row := range v.model.rows {
+			if row.Key() == parent {
+				next = row.ParentKey()
+				break
+			}
+		}
+		parent = next
+	}
+	v.visible = visibleSessionRows(v.model.rows, v.expanded)
+	for i, row := range v.visible {
 		if row.Key() == v.selected && (i < v.offset || i >= v.offset+v.visibleRows()) {
 			v.offset = i
 			break
 		}
 	}
 	v.layout()
-	v.show()
+	if target == 0 || desktopErr != nil {
+		v.show()
+	}
 }
 
 func (v *panelView) visibleRows() int {
@@ -184,7 +214,7 @@ func (v *panelView) scroll(n int) {
 	if v.inSetup {
 		return
 	}
-	v.offset = min(max(0, n), max(0, len(v.model.rows)-v.visibleRows()))
+	v.offset = min(max(0, n), max(0, len(v.visible)-v.visibleRows()))
 	v.layout()
 }
 
@@ -201,7 +231,7 @@ func (v *panelView) position(hwnd uintptr, visible bool, x, y, w, h int) {
 		return
 	}
 	moveWindow.Call(hwnd, v.px(x), v.px(y), v.px(max(1, w)), v.px(max(1, h)), 1)
-	showWindow.Call(hwnd, 5)
+	showWindow.Call(hwnd, 8) // SW_SHOWNA keeps control layout from taking focus.
 }
 
 type scrollInfo struct {
@@ -215,8 +245,9 @@ func (v *panelView) layout() {
 	if v.setupButton == 0 || v.width <= 0 || v.height <= 0 {
 		return
 	}
+	v.visible = visibleSessionRows(v.model.rows, v.expanded)
 	count := v.visibleRows()
-	v.offset = min(v.offset, max(0, len(v.model.rows)-count))
+	v.offset = min(v.offset, max(0, len(v.visible)-count))
 	v.position(v.setupButton, !v.inSetup, v.width-121, 27, 91, 36)
 	v.position(v.backButton, v.inSetup, v.width-121, 27, 91, 36)
 	for i, button := range v.choices {
@@ -224,26 +255,31 @@ func (v *panelView) layout() {
 		v.position(button, v.inSetup, 30+i*(w+8), 102, w, 40)
 	}
 	v.position(v.instructions, v.inSetup, 30, 168, v.width-60, v.height-198)
-	for len(v.linkButtons) < min(count, len(v.model.rows)) {
-		button := v.control("BUTTON", "Choose window", 0x1000b)
-		if button == 0 {
+	for len(v.linkButtons) < min(count, len(v.visible)) {
+		button := v.control("BUTTON", "Actions", 0x1000b)
+		group := v.control("BUTTON", "Subagents", 0x1000b)
+		if button == 0 || group == 0 {
 			break
 		}
 		v.linkButtons = append(v.linkButtons, button)
+		v.groupButtons = append(v.groupButtons, group)
 	}
 	for i, button := range v.linkButtons {
 		index := v.offset + i
-		show := !v.inSetup && i < count && index < len(v.model.rows)
-		if show {
-			label := "Choose window"
-			if v.target(v.model.rows[index]) != 0 {
-				label = "Change window"
+		show := !v.inSetup && i < count && index < len(v.visible)
+		group := show && v.visible[index].children != 0
+		if group {
+			row := v.visible[index]
+			label := fmt.Sprintf("Show subagents (%d)", row.children)
+			if v.expanded[row.Key()] {
+				label = fmt.Sprintf("Hide subagents (%d)", row.children)
 			}
-			user32.NewProc("SetWindowTextW").Call(button, uintptr(unsafe.Pointer(wide(label))))
+			user32.NewProc("SetWindowTextW").Call(v.groupButtons[i], uintptr(unsafe.Pointer(wide(label))))
 		}
-		v.position(button, show, v.width-173, rowStart+i*rowHeight+18, 124, 34)
+		v.position(button, show, v.width-190, rowStart+i*rowHeight+10, 141, 30)
+		v.position(v.groupButtons[i], group, v.width-190, rowStart+i*rowHeight+44, 141, 27)
 	}
-	n := len(v.model.rows)
+	n := len(v.visible)
 	if v.inSetup {
 		n = 0
 	}
@@ -268,23 +304,60 @@ func (v *panelView) click(button uintptr) {
 				return
 			}
 		}
-		for i, link := range v.linkButtons {
-			if button != link || v.inSetup || v.offset+i >= len(v.model.rows) {
-				continue
-			}
-			s := v.model.rows[v.offset+i]
-			if ref, ok := chooseWindow(v.hwnd, button); ok && liveWindow(ref) != 0 {
-				for _, row := range v.model.rows {
-					if row.Key() == s.Key() {
-						v.links[s.Key()] = linkedWindow{ref, time.Now()}
-						v.selected, v.hint = s.Key(), ""
-						break
-					}
-				}
-				v.layout()
-			}
+		if v.inSetup {
 			return
 		}
+		for i, actions := range v.linkButtons {
+			index := v.offset + i
+			if index >= len(v.visible) {
+				break
+			}
+			row := v.visible[index]
+			switch button {
+			case v.groupButtons[i]:
+				v.expanded[row.Key()] = !v.expanded[row.Key()]
+				v.layout()
+				return
+			case actions:
+				v.sessionActions(row.Session, button)
+				return
+			}
+		}
+	}
+}
+
+func (v *panelView) sessionActions(row attention.Session, button uintptr) {
+	menu, _, _ := user32.NewProc("CreatePopupMenu").Call()
+	if menu == 0 {
+		return
+	}
+	defer user32.NewProc("DestroyMenu").Call(menu)
+	label := "Choose window"
+	if v.target(row) != 0 {
+		label = "Change window"
+		user32.NewProc("AppendMenuW").Call(menu, 0, 1, uintptr(unsafe.Pointer(wide("Go to window"))))
+	}
+	user32.NewProc("AppendMenuW").Call(menu, 0, 2, uintptr(unsafe.Pointer(wide(label))))
+	user32.NewProc("AppendMenuW").Call(menu, 0, 3, uintptr(unsafe.Pointer(wide("Remove session"))))
+	var rect windows.Rect
+	user32.NewProc("GetWindowRect").Call(button, uintptr(unsafe.Pointer(&rect)))
+	id, _, _ := user32.NewProc("TrackPopupMenu").Call(menu, 0x180, uintptr(rect.Left), uintptr(rect.Bottom), 0, v.hwnd, 0)
+	switch id {
+	case 1:
+		v.focus(row)
+	case 2:
+		if ref, ok := chooseWindow(v.hwnd, button); ok && liveWindow(ref) != 0 {
+			for _, current := range v.model.rows {
+				if current.Key() == row.Key() {
+					v.links[row.Key()] = linkedWindow{ref, time.Now()}
+					v.selected, v.hint = row.Key(), ""
+					v.layout()
+					break
+				}
+			}
+		}
+	case 3:
+		v.dismiss(row.Key())
 	}
 }
 
@@ -300,7 +373,7 @@ func (v *panelView) setup(page int) {
 	v.layout()
 }
 
-func newPanel(toggleQuiet, quit func()) (*panel, error) {
+func newPanel(toggleQuiet, quit func(), dismiss func([3]string)) (*panel, error) {
 	p := &panel{done: make(chan struct{})}
 	ready := make(chan error, 1)
 	go func() {
@@ -308,7 +381,7 @@ func newPanel(toggleQuiet, quit func()) (*panel, error) {
 		defer runtime.UnlockOSThread()
 		defer close(p.done)
 		user32.NewProc("SetProcessDPIAware").Call()
-		v := panelView{links: make(map[[3]string]linkedWindow), scale: 96}
+		v := panelView{links: make(map[[3]string]linkedWindow), scale: 96, expanded: make(map[[3]string]bool), dismiss: dismiss}
 		var tray trayIcon
 		taskbarCreated, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
 		callback := syscall.NewCallback(func(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
@@ -387,7 +460,7 @@ func newPanel(toggleQuiet, quit func()) (*panel, error) {
 				case 6:
 					v.scroll(0)
 				case 7:
-					v.scroll(len(v.model.rows))
+					v.scroll(len(v.visible))
 				}
 				return 0
 			case 0x113: // WM_TIMER
@@ -402,9 +475,26 @@ func newPanel(toggleQuiet, quit func()) (*panel, error) {
 				v.model = p.model
 				p.mu.Unlock()
 				tray.refresh(hwnd, v.model, false)
-				for key, link := range v.links {
-					if time.Since(link.used) > 4*time.Hour || liveWindow(link.ref) == 0 {
+				active := make(map[[3]string]bool, len(v.model.rows))
+				for _, row := range v.model.rows {
+					active[row.Key()] = true
+				}
+				for key := range v.links {
+					if !active[key] {
 						delete(v.links, key)
+						delete(v.expanded, key)
+					}
+				}
+				var choices []windowChoice
+				for _, row := range v.model.rows {
+					if row.Parent != "" || row.Env == "Demo" || v.target(row) != 0 {
+						continue
+					}
+					if choices == nil {
+						choices = scanWindows()
+					}
+					if match, ok := uniqueWindow(row, choices, func(w windowChoice) (string, string) { return w.title, w.app }); ok {
+						v.links[row.Key()] = linkedWindow{match.ref, time.Now()}
 					}
 				}
 				v.layout()

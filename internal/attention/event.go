@@ -20,6 +20,7 @@ type Event struct {
 	Agent   string
 	Env     string
 	Session string
+	Parent  string
 	Cwd     string
 	Title   string
 	Kind    string
@@ -33,6 +34,9 @@ type Event struct {
 func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 	var fields struct {
 		Session      string `json:"session_id"`
+		Parent       string `json:"parent_session_id"`
+		AgentID      string `json:"agent_id"`
+		AgentType    string `json:"agent_type"`
 		Cwd          string `json:"cwd"`
 		Title        string `json:"title"`
 		Hook         string `json:"hook_event_name"`
@@ -47,11 +51,19 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 	if err := json.NewDecoder(io.LimitReader(r, 8<<20)).Decode(&fields); err != nil {
 		return Event{}, err
 	}
-	e := Event{Agent: agent, Env: env, Session: fields.Session, Cwd: fields.Cwd, Title: fields.Title, At: now}
+	e := Event{Agent: agent, Env: env, Session: fields.Session, Parent: fields.Parent, Cwd: fields.Cwd, Title: fields.Title, At: now}
 	switch agent {
 	case "claude":
 		e.Tool, e.Request = fields.Tool, fields.ToolID
 		switch fields.Hook {
+		case "SubagentStart", "SubagentStop":
+			if fields.AgentID != "" && fields.Session != "" {
+				e.Session, e.Parent, e.Title = fields.AgentID, fields.Session, fields.AgentType
+				e.Kind = "resume"
+				if fields.Hook == "SubagentStop" {
+					e.Kind = "finish"
+				}
+			}
 		case "SessionStart":
 			e.Kind = "connect"
 		case "PreToolUse":
@@ -114,10 +126,10 @@ func (e Event) Valid() bool {
 	if !validAgent(e.Agent) {
 		return false
 	}
-	if e.Session == "" || e.Env == "" || e.At.IsZero() || len(e.Env) > 512 || len(e.Session) > 1024 || len(e.Request) > 1024 || len(e.Tool) > 512 || len(e.Cwd) > 32768 || len(e.Title) > 1024 {
+	if e.Session == "" || e.Env == "" || e.At.IsZero() || len(e.Env) > 512 || len(e.Session) > 1024 || len(e.Parent) > 1024 || e.Parent == e.Session || len(e.Request) > 1024 || len(e.Tool) > 512 || len(e.Cwd) > 32768 || len(e.Title) > 1024 {
 		return false
 	}
-	if strings.ContainsAny(e.Session+e.Env+e.Request+e.Cwd+e.Tool+e.Title, "\x00\r\n") {
+	if strings.ContainsAny(e.Session+e.Parent+e.Env+e.Request+e.Cwd+e.Tool+e.Title, "\x00\r\n") {
 		return false
 	}
 	switch e.Kind {

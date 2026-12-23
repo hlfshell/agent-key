@@ -20,6 +20,18 @@ func autostartEntry(config string) string {
 }
 
 func writeAutostartEntry(path, executable string, enabled bool) error {
+	return writeDesktopEntry(path, executable, "serve", true, enabled)
+}
+
+func writeLinuxLauncher(config, executable string, enabled bool) error {
+	path := filepath.Join(config, "applications", "io.github.agent_key.Desktop.desktop")
+	return writeDesktopEntry(path, executable, "open", false, enabled)
+}
+
+func writeDesktopEntry(path, executable, mode string, hidden, enabled bool) error {
+	if enabled && strings.ContainsAny(executable, "\r\n") {
+		return errors.New("the executable path contains a line break")
+	}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() {
@@ -45,8 +57,8 @@ func writeAutostartEntry(path, executable string, enabled bool) error {
 	arg := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "$", "\\$", "`", "\\`", "%", "%%").Replace(executable)
 	arg = strings.ReplaceAll(arg, "\\", "\\\\")
 	// GIO resolves the first word before expanding %%, so use env as the launcher.
-	value := "[Desktop Entry]\nType=Application\nName=agent-key\nExec=env \"" + arg + "\" serve\n" +
-		"Terminal=false\nNoDisplay=true\n" + autostartOwner
+	value := "[Desktop Entry]\nType=Application\nName=agent-key\nExec=env \"" + arg + "\" " + mode + "\n" +
+		"Terminal=false\n" + fmt.Sprintf("NoDisplay=%t\n", hidden) + autostartOwner
 	return setup.AtomicWrite(path, []byte(value))
 }
 

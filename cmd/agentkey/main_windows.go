@@ -1,10 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"time"
+	"unsafe"
 
 	"agentkey/internal/attention"
 	"golang.org/x/sys/windows"
@@ -12,13 +12,23 @@ import (
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return configure(true)
+		return configure(true, false)
 	}
 	switch args[0] {
 	case "install":
-		return configure(true)
+		return configure(true, len(args) == 2 && args[1] == "--text")
 	case "uninstall":
-		return configure(false)
+		return configure(false, false)
+	case "open":
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if err := startHelper(exe); err != nil {
+			return err
+		}
+		_, err = call(request{Command: "show"})
+		return err
 	case "probe":
 		fmt.Println("agent-key-v1")
 		return nil
@@ -56,7 +66,7 @@ func run(args []string) error {
 		fmt.Printf("Helper running. %s. Waiting requests: %d\n", res.Board, res.Pending)
 		return nil
 	default:
-		return fmt.Errorf("usage: agentkey.exe [install | uninstall | show | doctor | demo]")
+		return fmt.Errorf("usage: agentkey.exe [install [--text] | uninstall | open | show | doctor | demo]")
 	}
 }
 
@@ -65,9 +75,8 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
-	if len(os.Args) == 1 {
-		fmt.Print("Press Enter to close.")
-		bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && len(os.Args) == 1 {
+		user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(err.Error()))), uintptr(unsafe.Pointer(wide("agent-key setup"))), 0x10)
 	}
 	if err != nil {
 		os.Exit(1)

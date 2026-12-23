@@ -38,6 +38,8 @@ type linuxRequest struct {
 }
 
 type linuxResponse struct {
+	PID     int
+	Port    string
 	Board   string
 	State   attention.State
 	Pending int
@@ -47,6 +49,7 @@ type linuxResponse struct {
 }
 
 type linuxService struct {
+	port          string
 	ctx           context.Context
 	mu            sync.Mutex
 	queue         attention.Queue
@@ -133,7 +136,7 @@ func (s *linuxService) handleInput(press bool) {
 		}
 		if ok {
 			s.last[action] = session.Key()
-			ref, linked = s.links[session.Key()]
+			ref, linked = s.sessionWindow(session)
 			if !linked {
 				s.notice = "Choose a window for " + s.title(session) + "."
 			}
@@ -158,17 +161,30 @@ func (s *linuxService) focusWindow(ref linuxWindow) error {
 	return nil
 }
 
+// sessionWindow is called with the service lock held.
+func (s *linuxService) sessionWindow(row attention.Session) (linuxWindow, bool) {
+	if ref, ok := s.links[row.Key()]; ok {
+		return ref, true
+	}
+	if row.Parent != "" {
+		ref, ok := s.links[row.ParentKey()]
+		return ref, ok
+	}
+	return linuxWindow{}, false
+}
+
 // Refresh bindings even when the dashboard is closed. A missing window is
 // independent from an agent closing its thread.
 func (s *linuxService) refreshDesktop() {
 	s.mu.Lock()
 	s.titles.refresh()
+	_, sessions := s.queue.Dashboard()
 	links := make(map[[3]string]linuxWindow, len(s.links))
 	for id, ref := range s.links {
 		links[id] = ref
 	}
 	s.mu.Unlock()
-	if len(links) == 0 {
+	if len(sessions) == 0 && len(links) == 0 {
 		return
 	}
 
@@ -197,6 +213,19 @@ func (s *linuxService) refreshDesktop() {
 			s.links[id] = current
 		}
 	}
+	_, sessions = s.queue.Dashboard()
+	for _, row := range sessions {
+		key := row.Key()
+		if _, exists := s.links[key]; exists || s.closedWindows[key] != "" || row.Parent != "" || row.Env == "Demo" {
+			continue
+		}
+		if row.Title == "" && row.Agent == "codex" {
+			row.Title = s.titles.items[row.Session]
+		}
+		if ref, ok := uniqueWindow(row, rows, func(w linuxWindow) (string, string) { return w.Title, w.App }); ok {
+			s.links[key] = ref
+		}
+	}
 }
 
 func (s *linuxService) request(conn net.Conn) {
@@ -209,9 +238,9 @@ func (s *linuxService) request(conn net.Conn) {
 	s.mu.Lock()
 	now := time.Now()
 	s.queue.Expire(now)
-	res := linuxResponse{}
+	res := linuxResponse{PID: os.Getpid(), Port: s.port}
 	switch req.Command {
-	case "status", "doctor":
+	case "status", "doctor", "quit":
 	case "show":
 		s.notice = ""
 		res.URL = s.url
@@ -253,11 +282,15 @@ func (s *linuxService) request(conn net.Conn) {
 		s.openDashboard()
 	}
 	_ = json.NewEncoder(conn).Encode(res)
+	if req.Command == "quit" && s.cancel != nil {
+		s.cancel()
+	}
 }
 
 type dashboardRow struct {
 	Key          [3]string       `json:"key"`
 	Title        string          `json:"title"`
+	Parent       string          `json:"parent,omitempty"`
 	Agent        string          `json:"agent"`
 	Env          string          `json:"env"`
 	State        attention.State `json:"state"`
@@ -284,13 +317,15 @@ func (s *linuxService) dashboardState(w http.ResponseWriter, _ *http.Request) {
 	}{State: state, Status: state.Label(), Board: s.board, Notice: s.notice,
 		Sessions: make([]dashboardRow, 0, len(rows)), DND: s.lights.dnd, RGB: s.rgbSupported}
 	if next, _, ok := s.next(state, rows); ok {
-		snapshot.Next, snapshot.NextWindow = s.title(next), s.links[next.Key()].Title
+		ref, _ := s.sessionWindow(next)
+		snapshot.Next, snapshot.NextWindow = s.title(next), ref.Title
 	}
 	for _, row := range rows {
 		id := row.Key()
+		ref, _ := s.sessionWindow(row)
 		snapshot.Sessions = append(snapshot.Sessions, dashboardRow{
 			Key: id, Title: s.title(row), Agent: row.AgentName(), Env: row.Env, State: row.State, Status: row.AlertLabel(),
-			Window: s.links[id].Title, ClosedWindow: s.closedWindows[id], Since: row.Since,
+			Parent: row.Parent, Window: ref.Title, ClosedWindow: s.closedWindows[id], Since: row.Since,
 		})
 	}
 	writeJSON(w, snapshot)
@@ -308,7 +343,15 @@ func (s *linuxService) handleAction(w http.ResponseWriter, r *http.Request) {
 	switch input.Kind {
 	case "focus":
 		s.mu.Lock()
-		ref, ok := s.links[input.Key]
+		var ref linuxWindow
+		var ok bool
+		_, rows := s.queue.Dashboard()
+		for _, row := range rows {
+			if row.Key() == input.Key {
+				ref, ok = s.sessionWindow(row)
+				break
+			}
+		}
 		s.mu.Unlock()
 		if !ok {
 			http.Error(w, "Choose a window first", http.StatusConflict)
@@ -316,6 +359,18 @@ func (s *linuxService) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.focusWindow(ref); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	case "dismiss":
+		s.mu.Lock()
+		dismissed := s.queue.Dismiss(input.Key, time.Now())
+		if dismissed {
+			delete(s.links, input.Key)
+			delete(s.closedWindows, input.Key)
+		}
+		s.mu.Unlock()
+		if !dismissed {
+			http.Error(w, "Session no longer available", http.StatusNotFound)
 			return
 		}
 	case "dnd":
@@ -491,7 +546,7 @@ func serveLinux(ctx context.Context, port string) error {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Light settings:", err)
 	}
-	s := &linuxService{ctx: ctx, cancel: cancel, desktop: detectLinuxDesktop(), board: "Looking for NeoKey",
+	s := &linuxService{ctx: ctx, port: port, cancel: cancel, desktop: detectLinuxDesktop(), board: "Looking for NeoKey",
 		links: make(map[[3]string]linuxWindow), closedWindows: make(map[[3]string]string), last: make(map[string][3]string),
 		lights: prefs, titles: newCodexTitleIndex(), url: "http://" + address + "/#" + token, inputs: make(chan bool, 8)}
 	go func() {

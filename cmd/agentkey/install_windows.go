@@ -205,7 +205,7 @@ func placeHelper(exe string) error {
 	return setup.AtomicWrite(exe, data)
 }
 
-func configure(install bool) error {
+func configure(install, textMode bool) error {
 	_, sid, err := pipeID()
 	if err != nil {
 		return err
@@ -238,63 +238,40 @@ func configure(install bool) error {
 		if len(ts) > 0 {
 			problems = append(problems, saveTargets(dir, keep))
 		}
-		problems = append(problems, startup(exe, false))
+		problems = append(problems, startup(exe, false), windowsLauncher(exe, false))
 		call(request{Command: "quit"})
 		return errors.Join(problems...)
 	}
-	reader := bufio.NewReader(os.Stdin)
-	choice, err := ask(reader, "Agents (claude, opencode, or both)?", "both")
-	if err != nil {
-		return err
+	names := installedWSLDistributions()
+	var options *windowsInstallOptions
+	if !textMode {
+		options, err = windowsInstaller(names)
+		if err == nil && options == nil {
+			return nil
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 	}
-	agents := []string{"claude", "opencode"}
-	switch strings.ToLower(choice) {
-	case "both":
-	case "claude", "opencode":
-		agents = []string{strings.ToLower(choice)}
-	default:
-		return errors.New("choose claude, opencode or both")
-	}
-	native, err := ask(reader, "Install for native Windows (y/n)?", "y")
-	if err != nil {
-		return err
-	}
-	var distros []string
-	switch strings.ToLower(native) {
-	case "y", "yes":
-		distros = append(distros, "")
-	case "n", "no":
-	default:
-		return errors.New("choose y or n")
-	}
-	available, err := wsl("--list", "--quiet")
-	if err == nil && available != "" {
-		names := strings.Split(strings.ReplaceAll(available, "\r\n", "\n"), "\n")
-		fmt.Println("Available WSL distros:", strings.Join(names, ", "))
-		choice, err = ask(reader, "WSL distro names (comma separated), or none?", "none")
+	if options == nil {
+		options, err = windowsTextInstaller(names)
 		if err != nil {
 			return err
 		}
-		if !strings.EqualFold(choice, "none") {
-			for _, v := range strings.Split(choice, ",") {
-				name := strings.TrimSpace(v)
-				if !slices.Contains(names, name) {
-					return fmt.Errorf("unknown WSL distro %q", name)
-				}
-				if !slices.Contains(distros, name) {
-					distros = append(distros, name)
-				}
-			}
+	}
+	agents, distros, autostart := options.Agents, options.Distros, options.Startup
+	if len(agents) == 0 || len(distros) == 0 {
+		return errors.New("choose at least one agent and one environment")
+	}
+	for _, distro := range distros {
+		if distro != "" && !slices.Contains(names, distro) {
+			return fmt.Errorf("unknown WSL distro %q", distro)
 		}
-	} else {
-		fmt.Println("No WSL distro available to this Windows user.")
 	}
-	if len(distros) == 0 {
-		return errors.New("no environment selected")
-	}
-	autostart, err := askAutostart(reader, "y")
-	if err != nil {
-		return err
+	for _, agent := range agents {
+		if agent != "claude" && agent != "opencode" {
+			return fmt.Errorf("unknown agent %q", agent)
+		}
 	}
 	if err := placeHelper(exe); err != nil {
 		return err
@@ -334,10 +311,73 @@ func configure(install bool) error {
 		} else {
 			fmt.Println("agent-key sign-in startup is disabled.")
 		}
+		if err := windowsLauncher(exe, true); err != nil {
+			problems = append(problems, fmt.Errorf("Start menu shortcut: %w", err))
+		}
 		if _, err := call(request{Command: "show"}); err != nil {
 			return errors.Join(append(problems, err)...)
 		}
 		fmt.Println("agent-key is running. Restart the selected agent sessions. Run agentkey.exe demo for a test alert.")
 	}
 	return errors.Join(problems...)
+}
+
+func installedWSLDistributions() []string {
+	available, err := wsl("--list", "--quiet")
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Split(available, "\n") {
+		name := strings.TrimSpace(line)
+		if name != "" && name != "docker-desktop" && name != "docker-desktop-data" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func windowsTextInstaller(names []string) (*windowsInstallOptions, error) {
+	reader := bufio.NewReader(os.Stdin)
+	choice, err := ask(reader, "Agents (claude, opencode, or both)?", "both")
+	if err != nil {
+		return nil, err
+	}
+	options := &windowsInstallOptions{Agents: []string{"claude", "opencode"}}
+	if choice != "both" {
+		options.Agents = []string{strings.ToLower(choice)}
+	}
+	nativeDefault := "n"
+	if len(names) == 0 {
+		nativeDefault = "y"
+	}
+	native, err := ask(reader, "Install for native Windows (y/n)?", nativeDefault)
+	if err != nil {
+		return nil, err
+	}
+	switch strings.ToLower(native) {
+	case "y", "yes":
+		options.Distros = append(options.Distros, "")
+	case "n", "no":
+	default:
+		return nil, errors.New("choose y or n")
+	}
+	if len(names) != 0 {
+		fmt.Println("Available WSL distros:", strings.Join(names, ", "))
+		selected, err := ask(reader, "WSL distro names (comma separated), all, or none?", "all")
+		if err != nil {
+			return nil, err
+		}
+		switch strings.ToLower(selected) {
+		case "all":
+			options.Distros = append(options.Distros, names...)
+		case "none":
+		default:
+			for _, name := range strings.Split(selected, ",") {
+				options.Distros = append(options.Distros, strings.TrimSpace(name))
+			}
+		}
+	}
+	options.Startup, err = askAutostart(reader, "y")
+	return options, err
 }

@@ -118,6 +118,8 @@ async function chooseWindow(session) {
   } catch (error) { byId("picker-state").textContent = error.message; }
 }
 
+const expandedGroups = new Set();
+
 function sessionRow(session) {
   const row = node("li","session" + (session.state === "attention" ? " waiting" : ""));
   const info = node("div","session-info"), dot = node("i","led animated"), text = node("div");
@@ -149,6 +151,10 @@ function sessionRow(session) {
     button.onclick = () => chooseWindow(session);
     actionsRow.append(hint,button);
   }
+  const dismiss = node("button", "", "Remove");
+  dismiss.title = "Hide this session from agent-key";
+  dismiss.onclick = () => requestAction("dismiss", session.key);
+  actionsRow.append(dismiss);
   row.append(actionsRow);
   return row;
 }
@@ -191,7 +197,56 @@ function renderDashboard() {
       return button;
     });
     byId("filters").replaceChildren(...filters);
-    const rows = visible.map(sessionRow);
+    const key = row => JSON.stringify(row.key);
+    const byKey = new Map(sessions.map(row => [key(row), row]));
+    const parentOf = row => row.parent ? byKey.get(JSON.stringify([...row.key.slice(0, 2), row.parent])) : undefined;
+    const parents = new Map();
+    for (const row of sessions) {
+      const seen = new Set([key(row)]);
+      const parent = parentOf(row);
+      let cycle = false;
+      for (let ancestor = parent; ancestor; ancestor = parentOf(ancestor)) {
+        if (seen.has(key(ancestor))) { cycle = true; break; }
+        seen.add(key(ancestor));
+      }
+      if (parent && !cycle) parents.set(key(row), parent);
+    }
+    const included = new Map();
+    for (const row of visible) {
+      for (let ancestor = row; ancestor && !included.has(key(ancestor)); ancestor = parents.get(key(ancestor))) {
+        included.set(key(ancestor), ancestor);
+      }
+    }
+    const roots = [], children = new Map();
+    for (const row of included.values()) {
+      const parent = parents.get(key(row));
+      if (!parent) {
+        roots.push(row);
+      } else {
+        const id = key(parent);
+        if (!children.has(id)) children.set(id, []);
+        children.get(id).push(row);
+      }
+    }
+    function renderGroup(row) {
+      const id = key(row), members = children.get(id);
+      const card = sessionRow(row);
+      if (!members) return card;
+      const wrapper = node("li");
+      const header = node("ul");
+      header.append(card);
+      wrapper.append(header);
+      const details = node("details", "subagent-group");
+      details.open = expandedGroups.has(id);
+      details.addEventListener("toggle", () => details.open ? expandedGroups.add(id) : expandedGroups.delete(id));
+      details.append(node("summary", "", "Subagents · " + members.length));
+      const list = node("ul");
+      list.append(...members.map(renderGroup));
+      details.append(list);
+      wrapper.append(details);
+      return wrapper;
+    }
+    const rows = roots.map(renderGroup);
     if (rows.length === 0 && sessions.length !== 0) rows.push(node("li","empty","No sessions in this state."));
     byId("sessions").replaceChildren(...rows);
     lastRows = current;

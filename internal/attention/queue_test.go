@@ -214,3 +214,25 @@ func TestConsoleFollowsSelectedSession(t *testing.T) {
 		t.Fatalf("console crossed environments: %+v", b)
 	}
 }
+
+func TestDismissSessionUntilDisconnect(t *testing.T) {
+	now := time.Now()
+	event := Event{Agent: "opencode", Env: "Linux", Session: "child", Parent: "parent", Kind: "ask", Request: "request", At: now}
+	var q Queue
+	q.Apply(event, now)
+	if !q.Dismiss([3]string{"opencode", "Linux", "child"}, now) || q.Pending() != 0 {
+		t.Fatal("dismiss did not remove the pending request")
+	}
+	event.At = now.Add(time.Second)
+	q.Apply(event, event.At)
+	if state, rows := q.Dashboard(); state != Disconnected || len(rows) != 0 {
+		t.Fatal("dismissed session returned before disconnect")
+	}
+	event.Kind, event.At = "disconnect", now.Add(2*time.Second)
+	q.Apply(event, event.At)
+	event.Kind, event.At = "connect", now.Add(3*time.Second)
+	q.Apply(event, event.At)
+	if _, rows := q.Dashboard(); len(rows) != 1 || rows[0].Parent != "parent" {
+		t.Fatalf("reconnected session or parent link missing: %+v", rows)
+	}
+}

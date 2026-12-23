@@ -1,6 +1,7 @@
 """Build Windows and Linux agent-key releases and the firmware restore ZIP."""
 import hashlib
 import os
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -113,6 +114,9 @@ def main():
                 target = DIST / f"agent-key-{platform}-{arch}.zip"
                 archive(target, {**files, executable: binary})
                 artifacts.append(target)
+                standalone = DIST / f"agentkey-{platform}-{arch}{'.exe' if platform == 'windows' else ''}"
+                shutil.copy2(binary, standalone)
+                artifacts.append(standalone)
                 if binary.parent == DIST:
                     artifacts.append(binary)
 

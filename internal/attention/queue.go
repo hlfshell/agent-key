@@ -24,12 +24,13 @@ func (a Event) Project() string {
 }
 
 type Queue struct {
-	alerts   []Event // in arrival order
-	closed   map[key]time.Time
-	activity map[session]time.Time
-	prepared map[session]Event
-	ended    map[session]time.Time
-	sessions map[session]Session
+	alerts    []Event // in arrival order
+	closed    map[key]time.Time
+	activity  map[session]time.Time
+	prepared  map[session]Event
+	ended     map[session]time.Time
+	sessions  map[session]Session
+	dismissed map[session]time.Time
 }
 
 func identity(e Event) key {
@@ -47,6 +48,14 @@ func (q *Queue) Apply(e Event, now time.Time) {
 		q.ended = make(map[session]time.Time)
 	}
 	k := identity(e)
+	if ignoredAt, dismissed := q.dismissed[k.session]; dismissed {
+		if e.Kind == "disconnect" && e.At.After(ignoredAt) {
+			delete(q.dismissed, k.session)
+		} else if e.At.After(ignoredAt) {
+			q.dismissed[k.session] = e.At
+		}
+		return
+	}
 	if e.Kind != "ask" && e.Kind != "fallback" {
 		q.track(k.session, e)
 	}
@@ -126,8 +135,37 @@ func (q *Queue) Apply(e Event, now time.Time) {
 	}
 }
 
+// Dismiss hides a session and its alerts until it disconnects or expires.
+func (q *Queue) Dismiss(key [3]string, now time.Time) bool {
+	id := session{key[0], key[1], key[2]}
+	row, exists := q.sessions[id]
+	if !exists {
+		return false
+	}
+	if q.dismissed == nil {
+		q.dismissed = make(map[session]time.Time)
+	}
+	q.dismissed[id] = maxTime(now, row.At)
+	delete(q.sessions, id)
+	delete(q.prepared, id)
+	q.alerts = slices.DeleteFunc(q.alerts, func(e Event) bool { return identity(e).session == id })
+	return true
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return b
+	}
+	return a
+}
+
 func (q *Queue) Expire(now time.Time) {
 	cutoff := now.Add(-lifetime)
+	for id, at := range q.dismissed {
+		if at.Before(cutoff) {
+			delete(q.dismissed, id)
+		}
+	}
 	for id, s := range q.sessions {
 		if s.At.Before(cutoff) {
 			delete(q.sessions, id)

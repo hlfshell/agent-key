@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"agentkey/internal/attention"
@@ -104,20 +106,81 @@ func callerConsole() *attention.WindowRef {
 	return capture()
 }
 
+func windowHasKeyboardFocus(hwnd uintptr) bool {
+	foreground := uintptr(windows.GetForegroundWindow())
+	if foreground == 0 {
+		return false
+	}
+	root, _, _ := getAncestor.Call(foreground, 3)
+	if foreground != hwnd && root != hwnd {
+		return false
+	}
+	info := struct {
+		size, flags                                        uint32
+		active, focus, capture, menuOwner, moveSize, caret uintptr
+		rect                                               windows.Rect
+	}{}
+	info.size = uint32(unsafe.Sizeof(info))
+	ok, _, _ := user32.NewProc("GetGUIThreadInfo").Call(0, uintptr(unsafe.Pointer(&info)))
+	if ok == 0 || info.focus == 0 {
+		return false
+	}
+	focusRoot, _, _ := getAncestor.Call(info.focus, 3)
+	return info.focus == hwnd || focusRoot == hwnd
+}
+
 func activateWindow(hwnd uintptr) bool {
 	if hwnd == 0 || !windows.IsWindowVisible(windows.HWND(hwnd)) {
 		return false
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	targetThread, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), nil)
+	if err != nil {
+		return false
+	}
+	thread := windows.GetCurrentThreadId()
 	minimized, _, _ := user32.NewProc("IsIconic").Call(hwnd)
 	if minimized != 0 {
-		user32.NewProc("ShowWindowAsync").Call(hwnd, 9) // SW_RESTORE
+		if targetThread == thread {
+			showWindow.Call(hwnd, 9) // SW_RESTORE
+		} else {
+			user32.NewProc("ShowWindowAsync").Call(hwnd, 9)
+		}
 	}
-	ok, _, _ := user32.NewProc("SetForegroundWindow").Call(hwnd)
-	return ok != 0 || uintptr(windows.GetForegroundWindow()) == hwnd
+	foreground := user32.NewProc("SetForegroundWindow")
+	tryFocus := func() bool {
+		foreground.Call(hwnd)
+		for range 8 {
+			if windowHasKeyboardFocus(hwnd) {
+				return true
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		return windowHasKeyboardFocus(hwnd)
+	}
+	if tryFocus() {
+		return true
+	}
+	// The HID event arrives on a background thread. Temporarily join the
+	// foreground queue so Windows can activate the window during this press.
+	activeThread, err := windows.GetWindowThreadProcessId(windows.GetForegroundWindow(), nil)
+	if err != nil || activeThread == thread {
+		return false
+	}
+	attach := user32.NewProc("AttachThreadInput")
+	ok, _, _ := attach.Call(uintptr(thread), uintptr(activeThread), 1)
+	if ok == 0 {
+		return false
+	}
+	tryFocus()
+	attach.Call(uintptr(thread), uintptr(activeThread), 0)
+	return windowHasKeyboardFocus(hwnd)
 }
 
 type windowChoice struct {
 	title string
+	app   string
 	ref   attention.WindowRef
 }
 
@@ -137,16 +200,24 @@ var enumerateChoice = syscall.NewCallback(func(hwnd uintptr, choices *[]windowCh
 	}
 	ref, ok := windowIdentity(hwnd)
 	if ok && ref.PID != uint32(os.Getpid()) {
-		*choices = append(*choices, windowChoice{windows.UTF16ToString(title[:n]), ref})
+		*choices = append(*choices, windowChoice{windows.UTF16ToString(title[:n]), className(hwnd), ref})
 	}
 	return 1
 })
 
 // Pop up a user-initiated picker for terminals and IDEs with no console owner.
 // Titles are labels only. The selected item's validated handle identifies it.
-func chooseWindow(owner, button uintptr) (attention.WindowRef, bool) {
+func scanWindows() []windowChoice {
 	var choices []windowChoice
-	if err := windows.EnumWindows(enumerateChoice, unsafe.Pointer(&choices)); err != nil || len(choices) == 0 {
+	if err := windows.EnumWindows(enumerateChoice, unsafe.Pointer(&choices)); err != nil {
+		return nil
+	}
+	return choices
+}
+
+func chooseWindow(owner, button uintptr) (attention.WindowRef, bool) {
+	choices := scanWindows()
+	if len(choices) == 0 {
 		return attention.WindowRef{}, false
 	}
 	sort.Slice(choices, func(i, j int) bool { return choices[i].title < choices[j].title })

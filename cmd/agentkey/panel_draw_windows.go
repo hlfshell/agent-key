@@ -168,6 +168,7 @@ func (v *panelView) draw(dc uintptr) {
 	if v.hint != "" {
 		write(205, 195, v.width-235, 25, v.fonts.small, muted, v.hint)
 	}
+	n = len(v.visible)
 	if n == 0 {
 		rounded(dc, v.rect(30, rowStart, v.width-60, 107), v.px(16), surface)
 		write(49, rowStart+16, v.width-98, 29, v.fonts.heading, ink, "No sessions yet")
@@ -175,7 +176,8 @@ func (v *panelView) draw(dc uintptr) {
 		return
 	}
 	for i := 0; i < v.visibleRows() && v.offset+i < n; i++ {
-		row := v.model.rows[v.offset+i]
+		row := v.visible[v.offset+i]
+		indent := min(row.depth, 4) * 10
 		y := rowStart + i*rowHeight
 		card := uint32(surface)
 		if row.Key() == v.selected {
@@ -183,11 +185,11 @@ func (v *panelView) draw(dc uintptr) {
 		}
 		rounded(dc, v.rect(30, y, v.width-60, 80), v.px(16), card)
 		dot, _ := statusLight(row.State)
-		rounded(dc, v.rect(48, y+22, 9, 9), v.px(9), dot)
-		write(66, y+11, v.width-263, 28, v.fonts.body, ink, row.Name())
+		rounded(dc, v.rect(48+indent, y+22, 9, 9), v.px(9), dot)
+		write(66+indent, y+11, v.width-280-indent, 28, v.fonts.body, ink, row.Name())
 		detail := row.AgentName() + "  ·  " + row.Env + "  ·  " + row.State.Label()
-		write(66, y+42, v.width-258, 23, v.fonts.small, muted, detail)
-		if target := v.target(row); target != 0 {
+		write(66+indent, y+42, v.width-280-indent, 23, v.fonts.small, muted, detail)
+		if target := v.target(row.Session); target != 0 && row.children == 0 {
 			var title [512]uint16
 			user32.NewProc("GetWindowTextW").Call(target, uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
 			textLine(dc, v.rect(v.width-173, y+54, 124, 18), v.fonts.small, muted, windows.UTF16ToString(title[:]), true)

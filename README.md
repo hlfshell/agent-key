@@ -16,7 +16,7 @@ Per my [self imposed rules](https://www.hlfshell.ai/posts/ai-and-my-projects/) o
 
 ### 1. Download and flash the key
 
-Download the [release ZIP](https://github.com/hlfshell/agent-key/releases) for your desktop and extract it. Choose `amd64` for Intel or AMD PCs and `arm64` for ARM PCs. For WSL, use the Windows ZIP. You can also [build the ZIPs from source](#build-test-and-customize).
+Download the [release ZIP](https://github.com/hlfshell/agent-key/releases) for your desktop and extract it. Choose `amd64` for Intel or AMD PCs and `arm64` for ARM PCs. For WSL, use the Windows ZIP. Standalone AMD64 and ARM64 executables are also available for each platform. Run a standalone executable with `serve` to use it without configuring hooks, launchers, or sign-in startup. You can also [build the ZIPs from source](#build-test-and-customize).
 
 Plug in one **Adafruit NeoKey Trinkey M0**. Close any running agent-key helper or serial monitor. On Linux, make sure `udisksctl` and Python 3 are installed. From the extracted folder, run the flasher for your desktop.
 
@@ -32,14 +32,12 @@ Confirm the flash and double-tap the tiny **RESET** button when prompted. Leave 
 **Linux** — Install the [desktop and window manager dependencies](docs/LINUX.md) first. From the extracted folder, run these commands in your graphical session. Keep only the agent names you use on the second line.
 
 ```sh
-install -Dm755 agentkey "$HOME/.local/bin/agentkey"
-"$HOME/.local/bin/agentkey" install codex claude opencode
-"$HOME/.local/bin/agentkey" serve
+./agentkey install codex claude opencode
 ```
 
-Choose **yes** during install to start agent-key at future sign-ins. Keep `serve` running for this login and restart your agents. In Codex, open `/hooks`, review and trust the agent-key hooks, then start a new turn.
+The installer opens a setup window on graphical Linux desktops with GTK available. Claude Code, OpenCode, and sign-in startup are checked by default. The installer places the binary in `~/.local/bin/agentkey` and starts it for this login. Run `./agentkey install` from a newer extracted release to replace and restart the installed helper. Restart your agent sessions after installing. In Codex, open `/hooks`, review and trust the agent-key hooks, then start a new turn.
 
-**Windows and WSL** — Double-click `agentkey.exe`. Choose your agents, native Windows and any WSL distributions you use. The installer starts the helper immediately and asks whether it should also run at sign-in. Restart your agents. Windows handles the USB connection for WSL.
+**Windows and WSL** — Double-click `agentkey.exe`. The setup window checks Claude Code, OpenCode, sign-in startup, and every detected WSL distribution by default. If WSL has no distributions, it checks native Windows. The installer starts the helper immediately and adds an **agent-key** Start menu shortcut. Restart your agents. Windows handles the USB connection for WSL.
 
 ### 3. Try an alert and link a window
 
@@ -51,7 +49,7 @@ Run these commands from a second terminal. On Windows, use PowerShell in the ext
 | Make the key blink amber                 | `~/.local/bin/agentkey demo`       | `.\agentkey.exe demo`       |
 | Clear the test alert                     | `~/.local/bin/agentkey demo clear` | `.\agentkey.exe demo clear` |
 
-Touch the copper pad to open the dashboard. Start a real session, find its title under **Sessions**, and click **Choose window** to link its terminal or editor. When a permission request appears, press the mechanical switch to bring that window forward. Answer in the agent. The key never approves a request for you.
+Touch the copper pad to open the dashboard. Agent-key links a detected session when it finds a clear window match. Use **Choose window** on Linux or **Actions** on Windows to replace the match or link a window yourself. Use **Remove** or **Remove session** to hide a session and clear its alerts for the current connection. When an agent reports a parent session, expand **Subagents** under that parent. When a permission request appears, press the mechanical switch to bring that window forward. Answer in the agent. The key never approves a request for you.
 
 ### Dashboard and taskbar
 

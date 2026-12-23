@@ -40,6 +40,10 @@ type Session struct {
 
 func (s Session) Key() [3]string { return [3]string{s.Agent, s.Env, s.Session} }
 
+func (s Session) ParentKey() [3]string {
+	return [3]string{s.Agent, s.Env, s.Parent}
+}
+
 func (s Session) Name() string {
 	if title := strings.TrimSpace(s.Title); title != "" {
 		return title
@@ -88,6 +92,9 @@ func (q *Queue) track(id session, event Event) {
 	}
 	current.Agent, current.Env, current.Session = event.Agent, event.Env, event.Session
 	current.At = event.At
+	if event.Parent != "" {
+		current.Parent = event.Parent
+	}
 	if event.Cwd != "" {
 		current.Cwd = event.Cwd
 	}
@@ -128,7 +135,9 @@ func (q *Queue) Dashboard() (State, []Session) {
 			s.State = Waiting
 			s.Kind, s.Request, s.Tool = alert.Kind, alert.Request, alert.Tool
 		}
-		if rank[s.State] > rank[state] {
+		_, parentTracked := q.sessions[session{s.Agent, s.Env, s.Parent}]
+		// A completed child is not a completed job while its parent is tracked.
+		if rank[s.State] > rank[state] && !(s.State == Finished && parentTracked) {
 			state = s.State
 		}
 		rows = append(rows, s)
@@ -177,9 +186,18 @@ func (s Session) AlertLabel() string {
 // that order, retaining the dashboard's stable order within each category.
 func pressOrder(rows []Session, mode string) []Session {
 	var order []Session
+	tracked := make(map[[3]string]bool, len(rows))
+	for _, row := range rows {
+		tracked[row.Key()] = true
+	}
 	switch mode {
 	case "all":
-		return rows
+		for _, row := range rows {
+			if !tracked[row.ParentKey()] || row.State == Waiting {
+				order = append(order, row)
+			}
+		}
+		return order
 	case "waiting", "priority":
 		for _, question := range []bool{false, true} {
 			for _, row := range rows {
@@ -196,7 +214,7 @@ func pressOrder(rows []Session, mode string) []Session {
 		return nil
 	}
 	for _, row := range rows {
-		if row.State == Finished {
+		if row.State == Finished && !tracked[row.ParentKey()] {
 			order = append(order, row)
 		}
 	}

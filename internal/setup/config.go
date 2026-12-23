@@ -19,6 +19,9 @@ var plugin string
 //go:embed opencode_v1.js
 var previousPlugin string
 
+//go:embed opencode_v2.js
+var pluginWithoutParents string
+
 const legacyBrand = "Agent" + " Key"
 
 type Target struct{ Agent, Env, File, Executable string }
@@ -105,7 +108,7 @@ func hookSettings(t Target, data []byte, install bool) ([]byte, error) {
 		root["hooks"] = hooks
 	}
 	changed := false
-	events := []string{"SessionStart", "PreToolUse", "PermissionRequest", "Notification", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop", "SessionEnd"}
+	events := []string{"SessionStart", "PreToolUse", "PermissionRequest", "Notification", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop", "SessionEnd", "SubagentStart", "SubagentStop"}
 	if t.Agent == "codex" {
 		events = []string{"SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"}
 	}
@@ -193,6 +196,7 @@ func Apply(t Target, install bool) error {
 			return strings.Replace(source, "// agent-key adapter", "// "+legacyBrand+" adapter", 1)
 		}
 		if !missing && !current && !bytes.Equal(renderPlugin(t, previousPlugin), old) &&
+			!bytes.Equal(renderPlugin(t, pluginWithoutParents), old) &&
 			!bytes.Equal(renderPlugin(t, legacyHeader(plugin)), old) &&
 			!bytes.Equal(renderPlugin(t, legacyHeader(previousPlugin)), old) {
 			return fmt.Errorf("existing plugin differs, preserved %s", t.File)

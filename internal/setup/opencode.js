@@ -49,7 +49,7 @@ export const AgentKey = async ({ directory }) => {
       const title = typeof p.info?.title === "string" ? p.info.title.replace(/[\r\n\0]/g, " ").slice(0, 240) : undefined
       if (kind === "disconnect") sessions.delete(session_id)
       else sessions.add(session_id)
-      forward({ session_id, request_id, kind, tool, title, cwd: p.info?.directory || directory })
+      forward({ session_id, request_id, kind, tool, title, parent_session_id: p.info?.parentID, cwd: p.info?.directory || directory })
     },
   }
 }

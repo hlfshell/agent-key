@@ -10,6 +10,7 @@
 !internal/setup/*.go
 !internal/setup/opencode.js
 !internal/setup/opencode_v1.js
+!internal/setup/opencode_v2.js
 !tests/
 !tests/agents/
 !tests/agents/*.py

@@ -30,9 +30,19 @@ func main() {
 
 func runLinux(args []string) error {
 	if len(args) == 0 {
-		args = []string{"show"}
+		args = []string{"open"}
 	}
 	switch args[0] {
+	case "open":
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if err := ensureLinuxHelper(exe, false); err != nil {
+			return err
+		}
+		_, err = linuxCall(linuxRequest{Command: "show"})
+		return err
 	case "serve":
 		options := flag.NewFlagSet("serve", flag.ContinueOnError)
 		port := options.String("port", "", "override the detected NeoKey serial path")
@@ -48,7 +58,10 @@ func runLinux(args []string) error {
 	case "install", "uninstall":
 		agents := args[1:]
 		if len(agents) == 0 {
-			agents = []string{"codex", "claude", "opencode"}
+			agents = []string{"claude", "opencode"}
+			if args[0] == "uninstall" {
+				agents = append(agents, "codex")
+			}
 		}
 		install := args[0] == "install"
 		return configureLinux(agents, install, len(args) == 1)
@@ -115,39 +128,72 @@ func configureLinux(agents []string, install, allAgents bool) error {
 			return fmt.Errorf("%s configuration path must be absolute", agent)
 		}
 	}
+	var startup *bool
+	if install {
+		options, shown, err := linuxInstaller(agents)
+		if err != nil {
+			return err
+		}
+		if shown {
+			if options == nil {
+				return nil
+			}
+			agents, startup = options.Agents, &options.Startup
+		}
+	}
+	if install && startup == nil {
+		if _, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), unix.TCGETS); err == nil {
+			enabled, err := askAutostart(bufio.NewReader(os.Stdin), "y")
+			if err != nil {
+				return err
+			}
+			startup = &enabled
+		}
+	}
+	target, err := linuxInstalledExecutable()
+	if err != nil {
+		return err
+	}
+	if install {
+		if err := deployLinuxBinary(exe, target); err != nil {
+			return err
+		}
+	}
 	var problems []error
 	for _, agent := range agents {
-		target := setup.Target{Agent: agent, Env: "Linux", File: paths[agent], Executable: exe}
-		if err := setup.Apply(target, install); err != nil {
+		configTarget := setup.Target{Agent: agent, Env: "Linux", File: paths[agent], Executable: target}
+		if err := setup.Apply(configTarget, install); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", agent, err))
 			continue
 		}
-		fmt.Println(target.File)
+		if !install && target != exe {
+			// Older installs could point hooks at the original executable.
+			configTarget.Executable = exe
+			if err := setup.Apply(configTarget, false); err != nil {
+				problems = append(problems, err)
+			}
+		}
+		fmt.Println(configTarget.File)
 		if install && agent == "codex" {
 			fmt.Println("Restart Codex, run /hooks and review and trust the agent-key hooks.")
 		}
 	}
-	if err := errors.Join(problems...); err != nil {
-		return err
-	}
 	if !install {
 		if allAgents {
-			return configureLinuxAutostart(config, exe, false, false)
+			problems = append(problems, configureLinuxAutostart(config, target, false, false), writeLinuxLauncher(config, target, false))
 		}
-		return nil
+		return errors.Join(problems...)
 	}
-	if _, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), unix.TCGETS); err != nil {
-		return nil // Leave sign-in settings alone when install is scripted.
+	problems = append(problems, writeLinuxLauncher(config, target, true))
+	if startup != nil {
+		problems = append(problems, configureLinuxAutostart(config, target, *startup, detectLinuxDesktop() == hyprland))
 	}
-	defaultAnswer := "n"
-	if data, err := os.ReadFile(autostartEntry(config)); err == nil && strings.Contains(string(data), "\n"+autostartOwner) {
-		defaultAnswer = "y"
+	if err := ensureLinuxHelper(target, true); err != nil {
+		problems = append(problems, err)
+	} else {
+		fmt.Println("agent-key is running from", target)
 	}
-	enabled, err := askAutostart(bufio.NewReader(os.Stdin), defaultAnswer)
-	if err != nil {
-		return err
-	}
-	return configureLinuxAutostart(config, exe, enabled, detectLinuxDesktop() == hyprland)
+	return errors.Join(problems...)
 }
 
 func linuxDirectory() (string, error) {

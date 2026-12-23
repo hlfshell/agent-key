@@ -183,7 +183,13 @@ func serve() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := &service{board: "Looking for NeoKey", lights: lights.Defaults()}
-	p, err := newPanel(s.toggleQuiet, cancel)
+	p, err := newPanel(s.toggleQuiet, cancel, func(key [3]string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.queue.Dismiss(key, time.Now()) {
+			s.refresh()
+		}
+	})
 	if err != nil {
 		return err
 	}

@@ -5,8 +5,8 @@ agent-key shows which agent sessions are idle, working, waiting for you, or read
 ## Install and connect
 
 1. Extract the ZIP on Windows 11 (x64 or ARM64) and plug in the NeoKey. For an unflashed board, run `.\flash-neokey.ps1` in PowerShell and follow the prompts. If you are upgrading an existing board, copy `restore/key_lights.py` and then `restore/code.py` to the root of **CIRCUITPY**, eject the drive, and unplug/replug. The included CircuitPython runtime and `boot.py` can stay in place if they are already installed.
-2. Double-click **agentkey.exe** under your usual Windows account. Choose Claude Code, OpenCode, or both, then choose native Windows and any WSL distros you use. The installer starts the helper and asks whether to start it at future sign-ins. Rerun install and answer **no** to turn that off.
-3. Restart your agents. Touch the copper pad to open the dashboard. Under **Sessions**, find the thread by title, agent and environment. Select **Choose window** beside it to link the terminal or editor. **Change window** replaces a link. Use **Setup** for instructions on connecting each harness.
+2. Double-click **agentkey.exe** under your usual Windows account. The setup window checks Claude Code, OpenCode, start at sign-in, and all detected WSL distributions by default. If WSL has no distributions, native Windows is checked. Choose **Install**. The installer starts the helper and adds **agent-key** to the Start menu so you can reopen it after quitting. Run `.\agentkey.exe install --text` for terminal setup.
+3. Restart your agents. Agent-key automatically links an unambiguous window match. Use **Actions** beside a session to change the link, focus its window, or remove the session from agent-key. Expand **Subagents** when the parent relationship is available.
 
 ## Use the key
 
@@ -22,7 +22,7 @@ The agent-key icon in the taskbar notification area mirrors the key’s status. 
 
 Each press tries to bring the selected existing window forward. The light continues reflecting the agent’s state until the agent reports a change. Answer requests in the agent. Touching the copper pad always opens agent-key for window assignment.
 
-Native consoles may link automatically. WSL and editor sessions usually need a manual link for each session. The switch targets the outer window, so in a window with several tabs or panes you may need to switch tabs or panes yourself. If Windows declines foreground activation, agent-key flashes the linked window’s taskbar button. On Windows 11 24H2 and 25H2, a press tries to switch directly to the linked window’s virtual desktop. If the switch is unavailable, the dashboard prompts you to use **Win+Tab**.
+Native consoles can link directly. WSL and editor sessions can also match by title. Choose the window manually if several candidates match. The switch targets the outer window, so in a window with several tabs or panes you may need to switch tabs or panes yourself. If Windows declines foreground activation, agent-key flashes the linked window’s taskbar button. On Windows 11 24H2 and 25H2, a press tries to switch directly to the linked window’s virtual desktop. If the switch is unavailable, the dashboard prompts you to use **Win+Tab**.
 
 ## Test the installation
 
