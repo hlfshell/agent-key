@@ -26,6 +26,30 @@ except (ImportError, ValueError):
     Indicator = None
 
 
+def configure_dpi(settings):
+    # GTK stores Xft DPI in 1024ths. WebKit can turn the unset value (-1)
+    # into a negative devicePixelRatio on minimal Wayland desktops.
+    dpi = settings.get_property("gtk-xft-dpi")
+    if dpi <= 0:
+        settings.set_property("gtk-xft-dpi", 96 * 1024)
+        return "96 DPI (fallback for invalid GTK DPI)"
+    return f"{dpi / 1024:g} DPI"
+
+
+def prepare_display():
+    settings = Gtk.Settings.get_default()
+    if settings is None:
+        sys.exit("No GTK display. Start agent-key in your graphical session.")
+    dpi = configure_dpi(settings)
+    if sys.argv[1] == "doctor":
+        schemas = Gio.SettingsSchemaSource.get_default()
+        if not schemas or not schemas.lookup("org.gnome.desktop.interface", True):
+            print("Missing desktop settings. Install gsettings-desktop-schemas "
+                  "and include its schema directory in the helper's XDG_DATA_DIRS.")
+        print(f"PyGObject, GTK 3 and WebKit2GTK 4.1 available · {dpi}")
+        sys.exit(0)
+
+
 class Desktop(Gtk.Application):
     def __init__(self):
         super().__init__()
@@ -200,6 +224,7 @@ class Desktop(Gtk.Application):
 
 if __name__ == "__main__":
     GLib.set_prgname("agent-key")
+    prepare_display()
     application = Desktop()
     try:
         sys.exit(application.run(["agent-key", sys.argv[1], sys.stdin.readline().strip()]))

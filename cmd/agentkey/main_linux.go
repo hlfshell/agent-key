@@ -91,6 +91,9 @@ func runLinux(args []string) error {
 		} else {
 			fmt.Printf("%s · %s · %d waiting request(s)\n", status.Board, status.State.Label(), status.Pending)
 			fmt.Println("Window integration:", status.Desktop)
+			if status.Diagnostics != "" {
+				fmt.Println("Dashboard:", status.Diagnostics)
+			}
 		}
 		return nil
 	default:
@@ -225,7 +228,11 @@ func linuxCall(req linuxRequest) (linuxResponse, error) {
 		return res, err
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(400 * time.Millisecond))
+	timeout := 400 * time.Millisecond
+	if req.Command == "doctor" {
+		timeout = 5 * time.Second
+	}
+	conn.SetDeadline(time.Now().Add(timeout))
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return res, err
 	}

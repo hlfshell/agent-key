@@ -7,7 +7,7 @@ agent-key runs as your desktop user and opens its dashboard in a GTK desktop win
 1. Extract the `amd64` (x86-64) or `arm64` Linux release. Install the desktop dependencies. On Ubuntu 24.04:
 
    ```sh
-   sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+   sudo apt install gsettings-desktop-schemas python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
    sudo apt install gir1.2-ayatanaappindicator3-0.1
    ```
 
@@ -22,6 +22,23 @@ agent-key runs as your desktop user and opens its dashboard in a GTK desktop win
 4. Touch the copper pad or run `"$HOME/.local/bin/agentkey" show` to open the dashboard. Choose the existing terminal window next to the session. While a session is waiting on you or ready for another task, press the mechanical switch to focus its linked window.
 
 `install claude opencode` enables those adapters as well. Run setup inside your graphical login so the helper can reach your compositor. The installer puts the executable in `~/.local/bin/agentkey` and starts it. Run the installer from each new release to replace the installed binary and restart the helper. Set `AGENT_KEY_INSTALL_DIR` to use a different absolute installation directory.
+
+## Dashboard scaling and diagnostics
+
+Run `agentkey doctor` while the helper is running. It checks Python, GTK 3, WebKit2GTK 4.1, desktop settings and DPI in the helper’s environment. A login service can have different settings from your shell. If GTK reports an invalid DPI, the dashboard uses 96 DPI for its own process. Valid custom DPI settings stay in effect.
+
+If doctor reports missing desktop settings, install `gsettings-desktop-schemas` and ensure the helper’s `XDG_DATA_DIRS` includes the directory containing `glib-2.0/schemas`. Restart the helper after changing its environment.
+
+## NixOS
+
+Run `nix run github:hlfshell/agent-key -- serve` to start the wrapped helper with GTK, WebKit, Python, desktop schemas and tray support. For graphical login with Home Manager, add `inputs.agent-key.url = "github:hlfshell/agent-key";` to your flake and include the following in your home configuration with `inputs` in scope.
+
+```nix
+imports = [ inputs.agent-key.homeManagerModules.default ];
+services.agent-key.enable = true;
+```
+
+The module manages the package and user service. To set up the agent hooks, run `agentkey install codex claude opencode` once, leave sign-in startup unchecked and restart your graphical session. The installer copies a standalone executable to `~/.local/bin` for the hooks. Use the Home Manager service for the dashboard so it inherits the packaged dependencies. Rerun setup after upgrading to refresh the hook executable.
 
 ## Start at sign-in
 

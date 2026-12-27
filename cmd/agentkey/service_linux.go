@@ -38,14 +38,15 @@ type linuxRequest struct {
 }
 
 type linuxResponse struct {
-	PID     int
-	Port    string
-	Board   string
-	State   attention.State
-	Pending int
-	Desktop linuxDesktop
-	URL     string
-	Error   string
+	PID         int
+	Port        string
+	Board       string
+	State       attention.State
+	Pending     int
+	Desktop     linuxDesktop
+	Diagnostics string `json:",omitempty"`
+	URL         string
+	Error       string
 }
 
 type linuxService struct {
@@ -87,6 +88,24 @@ func (s *linuxService) Device(status string) {
 		s.board = status
 		fmt.Println(status)
 	}
+}
+
+// Probe the helper's environment, which can differ from the calling shell.
+func dashboardDiagnostics() string {
+	if os.Getenv("AGENT_KEY_BROWSER") == "1" {
+		return "browser mode (AGENT_KEY_BROWSER=1)"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "python3", "-c", desktopLauncher, "doctor")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return "GTK check timed out"
+	}
+	if err != nil && len(out) == 0 {
+		return "cannot run Python desktop check: " + err.Error()
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func (s *linuxService) openDashboard() { s.launchDesktop("show") }
@@ -278,6 +297,10 @@ func (s *linuxService) request(conn net.Conn) {
 	res.State, _ = s.queue.Dashboard()
 	res.Board, res.Pending, res.Desktop = s.board, s.queue.Pending(), s.desktop
 	s.mu.Unlock()
+	if req.Command == "doctor" {
+		conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+		res.Diagnostics = dashboardDiagnostics()
+	}
 	if req.Command == "show" {
 		s.openDashboard()
 	}

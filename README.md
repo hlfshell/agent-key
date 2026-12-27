@@ -53,7 +53,7 @@ Touch the copper pad to open the dashboard. Agent-key links a detected session w
 
 ### Dashboard and taskbar
 
-On **Linux**, the optional system tray icon mirrors the key's light. Open its menu to jump to a linked session, open the dashboard, change light settings, or turn on **Do not disturb**. Closing the dashboard keeps the helper running. The tray requires Ayatana AppIndicator and a compatible desktop panel.
+On **Linux**, run `agentkey doctor` to check dashboard dependencies and display scaling. The [Linux guide](docs/LINUX.md#nixos) includes a Nix flake and Home Manager setup. The optional system tray icon mirrors the key's light. Open its menu to jump to a linked session, open the dashboard, change light settings, or turn on **Do not disturb**. Closing the dashboard keeps the helper running. The tray requires Ayatana AppIndicator and a compatible desktop panel.
 
 On **Windows**, look for the agent-key icon in the taskbar notification area or under **Show hidden icons**. It mirrors the key’s status. Click it to open the dashboard, or right-click for sessions, **Do not disturb**, and **Quit agent-key**. If Windows blocks a focus change, agent-key flashes the linked window’s taskbar button.
 
