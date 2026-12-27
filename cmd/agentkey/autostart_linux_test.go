@@ -75,3 +75,36 @@ func TestHyprlandAutostartPreservesConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncherMigratesToDataHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, data := range []string{"", filepath.Join(home, "custom")} {
+		t.Setenv("XDG_DATA_HOME", data)
+		if data == "" {
+			data = filepath.Join(home, ".local", "share")
+		}
+		config := filepath.Join(home, ".config")
+		name := "io.github.agent_key.Desktop.desktop"
+		legacy := filepath.Join(config, "applications", name)
+		if err := writeDesktopEntry(legacy, "/bin/agentkey", "open", false, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeLinuxLauncher(config, "/bin/agentkey", true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+			t.Fatal("old launcher still present")
+		}
+		path := filepath.Join(data, "applications", name)
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeLinuxLauncher(config, "", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("launcher survived uninstall")
+		}
+	}
+}

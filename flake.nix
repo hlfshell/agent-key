@@ -15,7 +15,7 @@
             pname = "agent-key";
             version = "1.1.0";
             src = self;
-            vendorHash = "sha256-hjNtXA+cUs8TQBCWyvmdhYjrxr0NJjbW8FFLFgZSqoE=";
+            vendorHash = "sha256-GqAvWF4Y+fiih6hgvwJw+Lcg8FW1J6nBFJP9HnQr9Uo=";
             subPackages = [ "cmd/agentkey" ];
             nativeBuildInputs = with pkgs; [ gobject-introspection wrapGAppsHook3 ];
             buildInputs = with pkgs; [

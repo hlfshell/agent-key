@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,24 @@ func runLinux(args []string) error {
 	}
 	switch args[0] {
 	case "open":
+		if _, err := linuxCall(linuxRequest{Command: "show"}); err == nil {
+			return nil
+		}
+		// A user service can provide GTK dependencies missing from the
+		// launcher environment. Let it own the process across reopens.
+		if exec.Command("systemctl", "--user", "is-enabled", "--quiet", "agent-key.service").Run() == nil {
+			if err := exec.Command("systemctl", "--user", "start", "agent-key.service").Run(); err != nil {
+				return fmt.Errorf("start agent-key.service: %w", err)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				_, err := linuxCall(linuxRequest{Command: "show"})
+				if err == nil || time.Now().After(deadline) {
+					return err
+				}
+				time.Sleep(75 * time.Millisecond)
+			}
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -71,6 +90,7 @@ func runLinux(args []string) error {
 		}
 		e, err := attention.Decode(args[1], args[2], os.Stdin, time.Now())
 		if err == nil {
+			classifyCodexReview(&e)
 			// Hook failures must not interfere with the agent's permission flow.
 			_, _ = linuxCall(linuxRequest{Command: "event", Event: e})
 		}

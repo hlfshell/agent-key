@@ -24,8 +24,30 @@ func writeAutostartEntry(path, executable string, enabled bool) error {
 }
 
 func writeLinuxLauncher(config, executable string, enabled bool) error {
-	path := filepath.Join(config, "applications", "io.github.agent_key.Desktop.desktop")
-	return writeDesktopEntry(path, executable, "open", false, enabled)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	data := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(data) {
+		data = filepath.Join(home, ".local", "share")
+	}
+	const name = "io.github.agent_key.Desktop.desktop"
+	path := filepath.Join(data, "applications", name)
+	if err := writeDesktopEntry(path, executable, "open", false, enabled); err != nil {
+		return err
+	}
+	// Earlier versions put the launcher under XDG_CONFIG_HOME.
+	legacy := filepath.Join(config, "applications", name)
+	if legacy != path {
+		if old, err := os.Stat(legacy); err == nil {
+			if current, err := os.Stat(path); err == nil && os.SameFile(old, current) {
+				return nil
+			}
+			return writeDesktopEntry(legacy, "", "open", false, false)
+		}
+	}
+	return nil
 }
 
 func writeDesktopEntry(path, executable, mode string, hidden, enabled bool) error {

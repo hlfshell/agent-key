@@ -106,6 +106,10 @@ func (q *Queue) track(id session, event Event) {
 	}
 	before := current.State
 	switch event.Kind {
+	case "update":
+		if event.Agent == "codex" {
+			current.State = Working
+		}
 	case "resume", "prepare", "ask", "fallback":
 		current.State = Working
 	case "finish":

@@ -73,6 +73,7 @@ def licenses(platform):
     if platform == "windows":
         modules.append("github.com/Microsoft/go-winio")
     else:
+        modules.append("github.com/pelletier/go-toml/v2")
         for notice in (ROOT / "cmd/agentkey/dashboard/fonts").glob("*-OFL.txt"):
             files[f"licenses/fonts/{notice.name}"] = notice
     for module in modules:

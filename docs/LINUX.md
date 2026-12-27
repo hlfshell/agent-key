@@ -48,6 +48,12 @@ GNOME, KDE Plasma, and [Hyprland with UWSM](https://wiki.hypr.land/useful-utilit
 
 Rerun install and answer **no** or run `agentkey uninstall` to remove the startup entry. To remove only one agent’s hooks and keep the startup setting, use `agentkey uninstall codex` or substitute your agent.
 
+## Codex approval alerts
+
+Codex sends `PermissionRequest` before it knows whether a person will see a prompt. Agent-key keeps the session in **Working** for `dontAsk` and `bypassPermissions`. It also checks the user’s Codex config and selected default profile for `approvals_reviewer = "auto_review"` or `approval_policy = "never"`. Missing or unreadable configuration leaves alerts enabled. Direct questions always raise an alert.
+
+The hook cannot report every command-line or project override. When overriding the configured reviewer, launch Codex with `AGENT_KEY_CODEX_REVIEWER=user codex` for manual review or `AGENT_KEY_CODEX_REVIEWER=auto_review codex` for automatic review. These settings affect agent-key notifications only. Agent-key never approves or denies a tool call.
+
 The Codex adapter reads metadata from session, prompt, permission, tool and turn-end hooks. It emits no approval decision. When Codex declines an approval without a tool result, the alert clears at turn end or interruption. Permission hooks do not expose a tool-call ID, so requests with the same turn and tool share an alert. Question alerts depend on Codex exposing the question tool through its lifecycle hooks.
 
 The dashboard uses the title supplied by the harness or Codex's local session index, with the project name as a fallback. If a linked window closes, the session row shows **Window closed** and offers to relink it. The row stays until the harness reports that the session ended or its events expire. Codex can keep a thread open after you switch away from it. [Codex SessionEnd](https://learn.chatgpt.com/docs/hooks#sessionend)

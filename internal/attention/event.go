@@ -40,6 +40,7 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 		Cwd          string `json:"cwd"`
 		Title        string `json:"title"`
 		Hook         string `json:"hook_event_name"`
+		Mode         string `json:"permission_mode"`
 		Notification string `json:"notification_type"`
 		Tool         string `json:"tool_name"`
 		Label        string `json:"tool"`
@@ -98,6 +99,9 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 				e.Kind = "ask"
 				if fields.Hook == "PostToolUse" {
 					e.Kind = "reply"
+				}
+				if fields.Hook == "PermissionRequest" && !e.IsQuestion() && (fields.Mode == "dontAsk" || fields.Mode == "bypassPermissions") {
+					e.Kind = "update"
 				}
 				// PermissionRequest does not expose a tool-use ID.
 				e.Request = fields.Turn + "/" + fields.Tool
