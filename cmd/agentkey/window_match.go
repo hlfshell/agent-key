@@ -16,6 +16,21 @@ func windowMatch(row attention.Session, title, application string) int {
 	}
 	window := words(title)
 	name := words(row.Title)
+	// Codex terminals use "thread | project", often prefixed by a spinner.
+	// A browser tab or shell path can otherwise win on the project alone.
+	if row.Agent == "codex" && terminalApp(application) {
+		thread, project, ok := strings.Cut(title, " | ")
+		expected := words(row.Name())
+		if ok && expected != "  " && words(thread) == expected {
+			if row.Project() != "" && words(project) == words(row.Project()) {
+				return 5
+			}
+			// A hook may run in a subdirectory or omit the project.
+			if name == expected && words(project) == name {
+				return 4
+			}
+		}
+	}
 	if name != "  " && name == window {
 		return 3
 	}
@@ -27,16 +42,20 @@ func windowMatch(row attention.Session, title, application string) int {
 		return 0
 	}
 	// A project name alone is insufficient evidence for a browser or unrelated app.
-	app := strings.ToLower(application)
-	for _, candidate := range []string{"terminal", "cascadia", "konsole", "kitty", "alacritty", "foot", "wezterm", "xterm", "code", "cursor", "ghostty", "warp", "conhost"} {
-		if strings.Contains(app, candidate) {
-			return 1
-		}
-	}
-	if strings.Contains(window, words(row.AgentName())) {
+	if terminalApp(application) || strings.Contains(window, words(row.AgentName())) {
 		return 1
 	}
 	return 0
+}
+
+func terminalApp(application string) bool {
+	app := strings.ToLower(application)
+	for _, candidate := range []string{"terminal", "cascadia", "konsole", "kitty", "alacritty", "foot", "wezterm", "xterm", "code", "cursor", "ghostty", "warp", "conhost"} {
+		if strings.Contains(app, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func uniqueWindow[T any](row attention.Session, windows []T, describe func(T) (string, string)) (T, bool) {

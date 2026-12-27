@@ -106,6 +106,11 @@ func (q *Queue) track(id session, event Event) {
 	}
 	before := current.State
 	switch event.Kind {
+	case "reply":
+		// A helper started mid-turn can receive PostToolUse first.
+		if event.Agent == "codex" && current.State == Idle {
+			current.State = Working
+		}
 	case "update":
 		if event.Agent == "codex" {
 			current.State = Working
@@ -123,6 +128,12 @@ func (q *Queue) track(id session, event Event) {
 	q.sessions[id] = current
 }
 
+// Parent returns the tracked parent in the same agent and environment.
+func (q *Queue) Parent(row Session) (Session, bool) {
+	parent, ok := q.sessions[session{row.Agent, row.Env, row.Parent}]
+	return parent, ok
+}
+
 func (q *Queue) Dashboard() (State, []Session) {
 	state := Disconnected
 	rank := map[State]int{Disconnected: 0, Idle: 1, Working: 2, Finished: 3, Waiting: 4}
@@ -136,7 +147,7 @@ func (q *Queue) Dashboard() (State, []Session) {
 	rows := make([]Session, 0, len(q.sessions))
 	for id, s := range q.sessions {
 		if alert, ok := waiting[id]; ok {
-			s.State = Waiting
+			s.State, s.Since = Waiting, alert.At
 			s.Kind, s.Request, s.Tool = alert.Kind, alert.Request, alert.Tool
 		}
 		_, parentTracked := q.sessions[session{s.Agent, s.Env, s.Parent}]

@@ -217,6 +217,13 @@ function renderDashboard() {
         included.set(key(ancestor), ancestor);
       }
     }
+    const waitingGroups = new Set();
+    for (const row of visible) {
+      if (row.state !== "attention") continue;
+      for (let ancestor = parents.get(key(row)); ancestor; ancestor = parents.get(key(ancestor))) {
+        waitingGroups.add(key(ancestor));
+      }
+    }
     const roots = [], children = new Map();
     for (const row of included.values()) {
       const parent = parents.get(key(row));
@@ -237,9 +244,9 @@ function renderDashboard() {
       header.append(card);
       wrapper.append(header);
       const details = node("details", "subagent-group");
-      details.open = expandedGroups.has(id);
+      details.open = expandedGroups.has(id) || waitingGroups.has(id);
       details.addEventListener("toggle", () => details.open ? expandedGroups.add(id) : expandedGroups.delete(id));
-      details.append(node("summary", "", "Subagents · " + members.length));
+      details.append(node("summary", "", "Subagents · " + members.length + (waitingGroups.has(id) ? " · Waiting" : "")));
       const list = node("ul");
       list.append(...members.map(renderGroup));
       details.append(list);

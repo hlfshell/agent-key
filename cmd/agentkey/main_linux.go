@@ -111,6 +111,12 @@ func runLinux(args []string) error {
 		} else {
 			fmt.Printf("%s · %s · %d waiting request(s)\n", status.Board, status.State.Label(), status.Pending)
 			fmt.Println("Window integration:", status.Desktop)
+			if command == "doctor" && status.Sessions > 0 {
+				fmt.Printf("Window links: %d of %d sessions linked\n", status.Sessions-status.Unlinked, status.Sessions)
+				if status.Unlinked > 0 {
+					fmt.Println("Open the dashboard and select Choose window for unlinked sessions.")
+				}
+			}
 			if status.Diagnostics != "" {
 				fmt.Println("Dashboard:", status.Diagnostics)
 			}

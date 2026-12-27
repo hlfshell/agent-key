@@ -32,3 +32,19 @@ func TestSessionGroupsCollapseAndScopeChildren(t *testing.T) {
 		t.Fatalf("unexpected expanded groups: %+v", got)
 	}
 }
+
+func TestCodexWindowDisambiguation(t *testing.T) {
+	describe := func(w [2]string) (string, string) { return w[0], w[1] }
+	row := attention.Session{Event: attention.Event{Agent: "codex", Cwd: "/projects/assembled", Title: "assembled"}}
+	terminal := [2]string{"⠧ assembled | assembled", "com.mitchellh.ghostty"}
+	candidates := [][2]string{{"~/projects/assembled", "com.mitchellh.ghostty"}, {"assembled", "Firefox"}, terminal}
+	for _, tc := range [][2]string{{"assembled", "/projects/assembled"}, {"", "/projects/assembled"}, {"assembled", ""}, {"assembled", "/projects/assembled/subdir"}} {
+		row.Title, row.Cwd = tc[0], tc[1]
+		if got, ok := uniqueWindow(row, candidates, describe); !ok || got != terminal {
+			t.Fatalf("title and cwd %q: got %v, %v", tc, got, ok)
+		}
+		if _, ok := uniqueWindow(row, append(candidates, terminal), describe); ok {
+			t.Fatal("identical terminals must stay ambiguous")
+		}
+	}
+}

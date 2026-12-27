@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,5 +174,69 @@ func TestLinuxWindowClosureKeepsSession(t *testing.T) {
 	state, rows := service.queue.Dashboard()
 	if state != attention.Idle || len(rows) != 1 || service.links[key].ID != "" || service.closedWindows[key] != "Terminal" {
 		t.Fatalf("window closure should preserve the session and mark the link closed, got %v %v", state, rows)
+	}
+}
+
+func TestNewQuestionBeforePreviouslyCycledReadySession(t *testing.T) {
+	s := linuxService{lights: lightPreferences{config: lights.Defaults()}, last: make(map[string][3]string)}
+	now := time.Now()
+	send := func(session, kind string) {
+		now = now.Add(time.Millisecond)
+		s.queue.Apply(attention.Event{Agent: "codex", Env: "Linux", Session: session, Kind: kind, Tool: "request_user_input_async", Request: "q", At: now}, now)
+	}
+	send("done", "resume")
+	send("done", "finish")
+	send("question", "resume")
+	send("question", "finish")
+	s.last["priority"] = [3]string{"codex", "Linux", "question"}
+	send("question", "resume")
+	send("question", "ask")
+	next, _, ok := s.next(s.queue.Dashboard())
+	if !ok || next.Session != "question" {
+		t.Fatalf("new question skipped for %q", next.Session)
+	}
+	s.lastPress = now
+	next, _, ok = s.next(s.queue.Dashboard())
+	if !ok || next.Session != "done" {
+		t.Fatal("repeated presses should still cycle")
+	}
+}
+
+func TestNestedQuestionUsesAncestorWindow(t *testing.T) {
+	s := linuxService{links: map[[3]string]linuxWindow{{"codex", "Linux", "root"}: {ID: "root-window"}}}
+	now := time.Now()
+	for _, pair := range [][2]string{{"root", ""}, {"child", "root"}, {"leaf", "child"}} {
+		s.queue.Apply(attention.Event{Agent: "codex", Env: "Linux", Session: pair[0], Parent: pair[1], Kind: "resume", At: now}, now)
+	}
+	row := attention.Session{Event: attention.Event{Agent: "codex", Env: "Linux", Session: "leaf", Parent: "child"}}
+	if w, ok := s.sessionWindow(row); !ok || w.ID != "root-window" {
+		t.Fatal("missing ancestor link")
+	}
+	s.links[row.ParentKey()] = linuxWindow{ID: "child-window"}
+	if w, ok := s.sessionWindow(row); !ok || w.ID != "child-window" {
+		t.Fatal("nearest link should win")
+	}
+}
+
+func TestPressBeforeWindowScan(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "focused")
+	script := `#!/bin/sh
+case "$1" in
+-j) echo '[{"address":"0x123","pid":` + fmt.Sprint(os.Getpid()) + `,"mapped":true,"class":"ghostty","title":"Build | robot"}]' ;;
+dispatch) echo "$3" > "$FOCUS_TEST"; echo ok ;;
+esac
+`
+	t.Setenv("FOCUS_TEST", marker)
+	if err := os.WriteFile(filepath.Join(dir, "hyprctl"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := linuxService{ctx: context.Background(), desktop: hyprland, links: make(map[[3]string]linuxWindow), last: make(map[string][3]string), lights: lightPreferences{config: lights.Defaults()}}
+	now := time.Now()
+	s.queue.Apply(attention.Event{Agent: "codex", Session: "a", Env: "Linux", Kind: "ask", Request: "q", Tool: "request_user_input_async", At: now, Title: "Build", Cwd: "/src/robot"}, now)
+	s.handleInput(true)
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "address:0x123\n" {
+		t.Fatalf("first press did not focus window: %q %v", data, err)
 	}
 }

@@ -40,3 +40,9 @@ Install the agent-key adapter for your WSL distro on Windows. Extract `agent-key
 ## Windows virtual desktop check
 
 On Windows 11 24H2 or 25H2, link two sessions to terminal windows on different virtual desktops. Keep both sessions idle and press the key three times. Verify that each press switches to the linked desktop, focuses its terminal, and leaves the terminal on its original desktop. Repeat with one window minimized. On other Windows builds, an off-desktop link should show a message with the **Win+Tab** shortcut.
+
+### Linux window and question checks
+
+Run `go test ./cmd/agentkey ./internal/attention`. The tests cover matching Codex terminal titles alongside a shell and browser, genuinely ambiguous windows, a press before the first desktop scan, nested agents, and a fresh question after a previous cycle. The Hyprland test uses a temporary command stub and does not move real windows.
+
+For a desktop check, start two sessions in separate terminals. Run `agentkey doctor` and check the linked count. Ask one agent to post a selectable question while it continues working. Confirm **Question waiting** remains visible through other tool calls. Use `agentkey demo press` to exercise the same focus handler without a USB key. Answer the question and check that the alert clears. With duplicate terminal titles, verify the helper asks you to choose a window rather than guessing.

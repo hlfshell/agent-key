@@ -240,3 +240,22 @@ func TestCodexAsyncQuestionWhileWorking(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexHelperStartsMidTurn(t *testing.T) {
+	var q Queue
+	now := time.Now()
+	event := Event{Agent: "codex", Env: "Linux", Session: "s", Kind: "reply", Request: "turn/Bash", At: now}
+	q.Apply(event, now)
+	if state, _ := q.Dashboard(); state != Working {
+		t.Fatal(state)
+	}
+	event.Kind = "finish"
+	event.At = now.Add(time.Second)
+	q.Apply(event, event.At)
+	event.Kind = "reply"
+	event.At = now.Add(2 * time.Second)
+	q.Apply(event, event.At)
+	if state, _ := q.Dashboard(); state != Finished {
+		t.Fatal("late reply reopened a finished session")
+	}
+}

@@ -44,6 +44,8 @@ type linuxResponse struct {
 	State       attention.State
 	Pending     int
 	Desktop     linuxDesktop
+	Sessions    int    `json:",omitempty"`
+	Unlinked    int    `json:",omitempty"`
 	Diagnostics string `json:",omitempty"`
 	URL         string
 	Error       string
@@ -59,6 +61,7 @@ type linuxService struct {
 	desktop       linuxDesktop
 	links         map[[3]string]linuxWindow
 	last          map[string][3]string
+	lastPress     time.Time
 	closedWindows map[[3]string]string
 	lights        lightPreferences
 	titles        codexTitleIndex
@@ -139,7 +142,18 @@ func (s *linuxService) Input(press bool) {
 
 func (s *linuxService) next(state attention.State, rows []attention.Session) (attention.Session, string, bool) {
 	action := s.lights.config.States[state].Press
-	row, ok := attention.NextSession(rows, action, s.last[action])
+	previous := s.last[action]
+	// A new alert starts a fresh priority cycle, even if this same window
+	// was the last finished session visited.
+	if state == attention.Waiting && (action == "priority" || action == "waiting") {
+		for _, candidate := range rows {
+			if candidate.State == attention.Waiting && candidate.Since.After(s.lastPress) {
+				previous = [3]string{}
+				break
+			}
+		}
+	}
+	row, ok := attention.NextSession(rows, action, previous)
 	return row, action, ok
 }
 
@@ -149,12 +163,23 @@ func (s *linuxService) handleInput(press bool) {
 	ref, linked := linuxWindow{}, false
 	if press {
 		session, action, ok := s.next(s.queue.Dashboard())
+		// A question can arrive before the first periodic window scan.
+		// Refresh outside the lock, then reselect in case it was answered.
+		if ok {
+			if _, linked := s.sessionWindow(session); !linked {
+				s.mu.Unlock()
+				s.refreshDesktop()
+				s.mu.Lock()
+				session, action, ok = s.next(s.queue.Dashboard())
+			}
+		}
 		if action == "none" {
 			s.mu.Unlock()
 			return
 		}
 		if ok {
 			s.last[action] = session.Key()
+			s.lastPress = time.Now()
 			ref, linked = s.sessionWindow(session)
 			if !linked {
 				s.notice = "Choose a window for " + s.title(session) + "."
@@ -185,9 +210,17 @@ func (s *linuxService) sessionWindow(row attention.Session) (linuxWindow, bool) 
 	if ref, ok := s.links[row.Key()]; ok {
 		return ref, true
 	}
-	if row.Parent != "" {
-		ref, ok := s.links[row.ParentKey()]
-		return ref, ok
+	seen := make(map[[3]string]bool)
+	for row.Parent != "" && !seen[row.Key()] {
+		seen[row.Key()] = true
+		if ref, ok := s.links[row.ParentKey()]; ok {
+			return ref, true
+		}
+		parent, ok := s.queue.Parent(row)
+		if !ok {
+			break
+		}
+		row = parent
 	}
 	return linuxWindow{}, false
 }
@@ -294,7 +327,16 @@ func (s *linuxService) request(conn net.Conn) {
 	default:
 		res.Error = "unknown command"
 	}
-	res.State, _ = s.queue.Dashboard()
+	state, rows := s.queue.Dashboard()
+	res.State = state
+	if req.Command == "doctor" {
+		res.Sessions = len(rows)
+		for _, row := range rows {
+			if _, ok := s.sessionWindow(row); !ok {
+				res.Unlinked++
+			}
+		}
+	}
 	res.Board, res.Pending, res.Desktop = s.board, s.queue.Pending(), s.desktop
 	s.mu.Unlock()
 	if req.Command == "doctor" {
