@@ -50,7 +50,7 @@ Rerun install and answer **no** or run `agentkey uninstall` to remove the startu
 
 ## Codex approval alerts
 
-Codex sends `PermissionRequest` before it knows whether a person will see a prompt. Agent-key keeps the session in **Working** for `dontAsk` and `bypassPermissions`. It also checks the user’s Codex config and selected default profile for `approvals_reviewer = "auto_review"` or `approval_policy = "never"`. Missing or unreadable configuration leaves alerts enabled. Direct questions always raise an alert.
+Codex sends `PermissionRequest` before it knows whether a person will see a prompt. Agent-key keeps the session in **Working** for `dontAsk` and `bypassPermissions`. It also checks the user’s Codex config and selected default profile for `approvals_reviewer = "auto_review"` or `approval_policy = "never"`. Missing or unreadable configuration leaves alerts enabled. Direct question hooks bypass the reviewer filter. When Codex reports an accepted `request_user_input_async` via `PostToolUse`, the alert stays active through background work until the next prompt, stop, interruption or session end. Plain chat messages do not generate question hooks.
 
 The hook cannot report every command-line or project override. When overriding the configured reviewer, launch Codex with `AGENT_KEY_CODEX_REVIEWER=user codex` for manual review or `AGENT_KEY_CODEX_REVIEWER=auto_review codex` for automatic review. These settings affect agent-key notifications only. Agent-key never approves or denies a tool call.
 

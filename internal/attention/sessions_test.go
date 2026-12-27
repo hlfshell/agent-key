@@ -203,3 +203,40 @@ func TestOpenCodeQuestionLabel(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestCodexAsyncQuestionWhileWorking(t *testing.T) {
+	for _, end := range []string{"UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"} {
+		t.Run(end, func(t *testing.T) {
+			var q Queue
+			now := time.Now()
+			apply := func(hook, tool, response string) {
+				t.Helper()
+				now = now.Add(time.Millisecond)
+				raw := fmt.Sprintf(`{"hook_event_name":%q,"session_id":"s","turn_id":"t","tool_name":%q,"tool_use_id":"id","tool_response":%s}`, hook, tool, response)
+				e, err := Decode("codex", "Linux", strings.NewReader(raw), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				q.Apply(e, now)
+			}
+			apply("UserPromptSubmit", "", "null")
+			apply("PostToolUse", "request_user_input_async", `{"accepted":true}`)
+			apply("PostToolUse", "request_user_input_async", `"{\"accepted\":true}"`)
+			apply("PostToolUse", "Bash", "null")
+			state, rows := q.Dashboard()
+			next, ok := NextSession(rows, "priority", [3]string{})
+			if state != Waiting || !ok || next.AlertLabel() != "Question waiting" || q.Pending() != 1 {
+				t.Fatal(state, rows)
+			}
+			apply(end, "", "null")
+			if q.Pending() != 0 {
+				t.Fatal("stale async question")
+			}
+		})
+	}
+	for _, raw := range []string{`{"accepted":false}`, `"invalid arguments"`, `null`} {
+		if acceptedQuestion([]byte(raw)) {
+			t.Fatal(raw)
+		}
+	}
+}

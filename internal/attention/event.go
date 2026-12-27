@@ -33,21 +33,22 @@ type Event struct {
 // Decode discards prompts, tool inputs, results and notification text at ingress.
 func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 	var fields struct {
-		Session      string `json:"session_id"`
-		Parent       string `json:"parent_session_id"`
-		AgentID      string `json:"agent_id"`
-		AgentType    string `json:"agent_type"`
-		Cwd          string `json:"cwd"`
-		Title        string `json:"title"`
-		Hook         string `json:"hook_event_name"`
-		Mode         string `json:"permission_mode"`
-		Notification string `json:"notification_type"`
-		Tool         string `json:"tool_name"`
-		Label        string `json:"tool"`
-		ToolID       string `json:"tool_use_id"`
-		Turn         string `json:"turn_id"`
-		Kind         string `json:"kind"`
-		Request      string `json:"request_id"`
+		Session      string          `json:"session_id"`
+		Parent       string          `json:"parent_session_id"`
+		AgentID      string          `json:"agent_id"`
+		AgentType    string          `json:"agent_type"`
+		Cwd          string          `json:"cwd"`
+		Title        string          `json:"title"`
+		Hook         string          `json:"hook_event_name"`
+		Mode         string          `json:"permission_mode"`
+		Notification string          `json:"notification_type"`
+		Tool         string          `json:"tool_name"`
+		Label        string          `json:"tool"`
+		Response     json.RawMessage `json:"tool_response"`
+		ToolID       string          `json:"tool_use_id"`
+		Turn         string          `json:"turn_id"`
+		Kind         string          `json:"kind"`
+		Request      string          `json:"request_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r, 8<<20)).Decode(&fields); err != nil {
 		return Event{}, err
@@ -97,7 +98,13 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 		case "PermissionRequest", "PreToolUse", "PostToolUse":
 			if fields.Turn != "" && fields.Tool != "" && (fields.Hook != "PreToolUse" || e.IsQuestion()) {
 				e.Kind = "ask"
-				if fields.Hook == "PostToolUse" {
+				if fields.Tool == "request_user_input_async" {
+					// Returning from this tool means the question was posted.
+					// Only user input or turn termination clears it.
+					if fields.Hook != "PostToolUse" || !acceptedQuestion(fields.Response) {
+						break
+					}
+				} else if fields.Hook == "PostToolUse" {
 					e.Kind = "reply"
 				}
 				if fields.Hook == "PermissionRequest" && !e.IsQuestion() && (fields.Mode == "dontAsk" || fields.Mode == "bypassPermissions") {
@@ -124,6 +131,21 @@ func Decode(agent, env string, r io.Reader, now time.Time) (Event, error) {
 		return Event{}, errors.New("unsupported or incomplete event")
 	}
 	return e, nil
+}
+
+// Codex can send the result as an object or as JSON inside a string.
+func acceptedQuestion(raw json.RawMessage) bool {
+	if len(raw) > 0 && raw[0] == '"' {
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return false
+		}
+		raw = json.RawMessage(text)
+	}
+	var result struct {
+		Accepted bool `json:"accepted"`
+	}
+	return json.Unmarshal(raw, &result) == nil && result.Accepted
 }
 
 func (e Event) Valid() bool {

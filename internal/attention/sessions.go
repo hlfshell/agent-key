@@ -170,7 +170,7 @@ func NextSession(rows []Session, mode string, previous [3]string) (Session, bool
 
 func (a Event) IsQuestion() bool {
 	switch a.Tool {
-	case "Question", "AskUserQuestion", "request_user_input", "RequestUserInput":
+	case "Question", "AskUserQuestion", "request_user_input", "request_user_input_async", "RequestUserInput":
 		return true
 	}
 	return false
